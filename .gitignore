@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# 生成物(可由 prep_data.py + build_index() 一键重建,不入库)
+data/bible.json
+data/cuv_meta.json
+data/cuv_emb.npy
+
+# 失败下载的残骸(14B 空壳)
+data/web_tehshrike.json
+data/web_thiago.json
+
+# OS
+.DS_Store
