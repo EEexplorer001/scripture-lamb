@@ -1,0 +1,55 @@
+# answer 编排(路由 → 四处理器)+ 交互式 REPL
+import urllib.error
+from .client import chat
+from . import router, index, prompts
+
+
+def answer(query, E, verses):
+    # 1) 危机硬兜底(不经模型)
+    if router.crisis_gate(query):
+        return prompts.build_crisis_response(), "crisis", []
+    # 2) 其余三类交 LLM 分类
+    mode = router.classify(query)
+    if mode == "professional":
+        text = chat([{"role": "system", "content": prompts.PROFESSIONAL_SYSTEM},
+                     {"role": "user", "content": prompts.build_professional_prompt(query)}])
+        return text, "professional", []
+    if mode == "faith":
+        ref_hits = index.lookup_refs(query, verses)
+        sem_hits = index.retrieve(query, E, verses)
+        hits = index.merge_hits(ref_hits, sem_hits)
+        text = chat([{"role": "system", "content": prompts.FAITH_SYSTEM},
+                     {"role": "user", "content": prompts.build_faith_prompt(query, hits)}])
+        return text, "faith", hits
+    # life:轻量检索,经文仅作可选安慰,不列入展示
+    sem_hits = index.retrieve(query, E, verses, k=3)
+    text = chat([{"role": "system", "content": prompts.LIFE_SYSTEM},
+                 {"role": "user", "content": prompts.build_life_prompt(query, sem_hits)}])
+    return text, "life", []
+
+
+_TAG = {"crisis": "🆘", "faith": "📖", "life": "🌿", "professional": "⚖️"}
+
+
+def main():
+    E, verses = index.load_index()
+    print("🐑 读经同伴已就绪。输入问题(:q 退出)")
+    while True:
+        try:
+            q = input("\n你:").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if q in (":q", "quit", "exit"):
+            break
+        if not q:
+            continue
+        try:
+            ans, mode, hits = answer(q, E, verses)
+        except urllib.error.URLError as e:
+            print(f"[连不上 Ollama:请确认已运行 `ollama serve` 且已拉取模型] {e}")
+            continue
+        print(f"\n{_TAG.get(mode, '🐑')} [{mode}] {ans}")
+        if hits:
+            print("\n  ── 参考经文 ──")
+            for ref, _, s in hits:
+                print(f"   {ref}  (相似度 {s:.2f})")
