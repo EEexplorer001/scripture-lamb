@@ -43,10 +43,22 @@ python3 -m venv .venv && ./.venv/bin/pip install numpy
 - 🌿 life 生活/闲聊:像朋友一样自然回答,信仰点到为止。
 - ⚖️ professional 法/医/财:给常识 + 提醒咨询持牌专业人士。
 
+## 大脑 app(M1:给机器人身体供智能)
+大脑 app 起一个 WebSocket 服务,机器人身体连上来收发语音/情绪/回答(全本地)。
+```bash
+# 终端 A:起大脑
+CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
+# 终端 B:模拟身体(命令行)
+./.venv/bin/python tools/mock_body.py
+```
+STT/TTS 可选:装好 whisper.cpp / piper 二进制并设 `WHISPER_BIN/WHISPER_MODEL`、
+`PIPER_BIN/PIPER_MODEL` 后自动启用语音。协议消息集见
+`docs/superpowers/specs/2026-08-25-brain-app-design.md`(身体端对接的"合同")。
+
 ## 测试
 ```bash
 ./.venv/bin/pytest -m "not integration"   # 纯逻辑,秒过,不需 Ollama
-./.venv/bin/pytest -m integration         # 分类器等,需本地 Ollama
+./.venv/bin/pytest -m integration         # 分类器/服务端到端,需本地 Ollama
 ```
 
 ## 路线(后续里程碑)
