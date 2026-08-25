@@ -1,0 +1,40 @@
+import pytest
+from scripturelamb.brain import protocol
+
+
+def test_state_message():
+    assert protocol.state("thinking") == {"type": "state", "phase": "thinking"}
+
+
+def test_action_message():
+    assert protocol.action("warm", "nod") == {
+        "type": "action", "emotion": "warm", "gesture": "nod"}
+
+
+def test_say_message_defaults():
+    assert protocol.say("神爱世人") == {
+        "type": "say", "text": "神爱世人", "audio": None, "refs": []}
+
+
+def test_say_message_with_audio_and_refs():
+    m = protocol.say("神爱世人", audio="QUJD", refs=["约翰福音 3:16"])
+    assert m["audio"] == "QUJD" and m["refs"] == ["约翰福音 3:16"]
+
+
+def test_error_message():
+    assert protocol.error("坏了") == {"type": "error", "message": "坏了"}
+
+
+def test_parse_inbound_valid():
+    assert protocol.parse_inbound('{"type":"user_text","text":"你好"}') == {
+        "type": "user_text", "text": "你好"}
+
+
+def test_parse_inbound_not_json():
+    with pytest.raises(ValueError):
+        protocol.parse_inbound("not json")
+
+
+def test_parse_inbound_missing_type():
+    with pytest.raises(ValueError):
+        protocol.parse_inbound('{"text":"你好"}')
