@@ -37,3 +37,28 @@ def test_unknown_type_returns_error(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     outs = orchestrator.handle_inbound({"type": "weird"}, None, sample_verses)
     assert outs[0]["type"] == "error"
+
+
+from scripturelamb.brain import stt as _stt_mod
+
+
+def test_audio_path_uses_stt(monkeypatch, sample_verses):
+    monkeypatch.setattr(_tts_mod, "available", lambda: False)
+    monkeypatch.setattr(_stt_mod, "transcribe", lambda pcm, rate=16000: "约翰福音3:16")
+    monkeypatch.setattr(app, "answer",
+                        lambda q, E, v: ("神爱世人", "faith", []))
+    outs = orchestrator.handle_inbound(
+        {"type": "audio", "format": "pcm16", "rate": 16000, "data": "AAAA"},
+        None, sample_verses)
+    assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
+    assert outs[2]["text"] == "神爱世人"
+
+
+def test_say_includes_audio_when_tts_available(monkeypatch, sample_verses):
+    monkeypatch.setattr(_tts_mod, "available", lambda: True)
+    monkeypatch.setattr(_tts_mod, "synthesize", lambda text: b"WAVDATA")
+    monkeypatch.setattr(app, "answer", lambda q, E, v: ("答", "life", []))
+    outs = orchestrator.handle_inbound({"type": "user_text", "text": "hi"}, None, sample_verses)
+    say = [o for o in outs if o["type"] == "say"][0]
+    import base64
+    assert base64.b64decode(say["audio"]) == b"WAVDATA"

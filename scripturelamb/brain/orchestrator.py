@@ -2,7 +2,7 @@
 # 纯编排,依赖的 app.answer / stt / tts 均可被测试 monkeypatch。
 import base64
 from scripturelamb import app
-from . import protocol, emotion, tts
+from . import protocol, emotion, tts, stt
 
 
 def _answer_to_messages(text, E, verses):
@@ -28,5 +28,11 @@ def handle_inbound(msg, E, verses):
     if t == "user_text":
         return ([protocol.state("thinking")]
                 + _answer_to_messages(msg.get("text", ""), E, verses)
+                + [protocol.state("idle")])
+    if t == "audio":
+        pcm = base64.b64decode(msg.get("data", ""))
+        text = stt.transcribe(pcm, msg.get("rate", 16000))
+        return ([protocol.state("thinking")]
+                + _answer_to_messages(text, E, verses)
                 + [protocol.state("idle")])
     return [protocol.error(f"unknown message type: {t}")]
