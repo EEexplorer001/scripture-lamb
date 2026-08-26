@@ -24,10 +24,22 @@ async def serve(E, verses, host="0.0.0.0", port=8799):
         yield srv
 
 
+def _warmup():
+    # 预热:把 embedding + chat 模型先加载进内存,避免第一个用户问题吃冷启动(实测 ~8s)。
+    from scripturelamb import client
+    print("预热模型中(首次加载,请稍候)…", flush=True)
+    try:
+        client.embed(["预热"])
+        client.chat([{"role": "user", "content": "你好"}])
+    except Exception as e:
+        print(f"[预热跳过] {e}", flush=True)
+
+
 def main():
     import asyncio
     from scripturelamb import index
     E, verses = index.load_index()
+    _warmup()
     print("🧠 大脑 app 就绪,监听 ws://0.0.0.0:8799")
 
     async def run():
