@@ -16,6 +16,7 @@ async def main():
             if q.strip() in (":q", "quit", "exit"):
                 break
             await ws.send(json.dumps({"type": "user_text", "text": q}))
+            print("🧠 (思考中…)")
             while True:
                 o = json.loads(await ws.recv())
                 if o["type"] == "action":
@@ -24,6 +25,8 @@ async def main():
                     print(f"🧠 {o['text']}")
                     if o.get("refs"):
                         print("   参考:", ", ".join(o["refs"]))
+                elif o["type"] == "error":
+                    print(f"⚠️ 出错:{o['message']}")
                 elif o["type"] == "state" and o["phase"] == "idle":
                     break
 
