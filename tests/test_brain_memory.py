@@ -67,3 +67,11 @@ def test_extract_handles_chat_error(monkeypatch):
         raise RuntimeError("x")
     monkeypatch.setattr(mem, "chat", boom)
     assert mem.extract_facts("x") == []
+
+
+def test_remember_from_extracts_and_adds(monkeypatch, tmp_path):
+    monkeypatch.setattr(mem, "embed", _fake_embed)
+    monkeypatch.setattr(mem, "chat", lambda msgs, model=None: "用户名叫张语孟")
+    s = mem.MemoryStore(str(tmp_path))
+    s.remember_from("我叫张语孟", "你好")
+    assert s.facts == ["用户名叫张语孟"]

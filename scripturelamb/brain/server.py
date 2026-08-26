@@ -5,9 +5,9 @@ from . import protocol, orchestrator
 from .context import Context
 
 
-def _make_handler(E, verses):
+def _make_handler(E, verses, memory=None):
     async def handler(ws):
-        ctx = Context()                 # 每个连接=一次会话,持短期记忆
+        ctx = Context(memory=memory)    # 每连接=一次会话(短期);长期记忆 memory 跨连接共享
         async for raw in ws:
             try:
                 msg = protocol.parse_inbound(raw)
@@ -21,8 +21,8 @@ def _make_handler(E, verses):
 
 
 @contextlib.asynccontextmanager
-async def serve(E, verses, host="0.0.0.0", port=8799):
-    async with websockets.serve(_make_handler(E, verses), host, port) as srv:
+async def serve(E, verses, host="0.0.0.0", port=8799, memory=None):
+    async with websockets.serve(_make_handler(E, verses, memory), host, port) as srv:
         yield srv
 
 
@@ -38,14 +38,17 @@ def _warmup():
 
 
 def main():
-    import asyncio
+    import asyncio, os
     from scripturelamb import index
+    from .memory import MemoryStore
     E, verses = index.load_index()
+    mem_path = os.environ.get("MEMORY_PATH", os.path.join(index.BASE, "data", "memory"))
+    memory = MemoryStore(mem_path)   # 跨会话持久,启动即加载已有记忆
     _warmup()
-    print("🧠 大脑 app 就绪,监听 ws://0.0.0.0:8799")
+    print(f"🧠 大脑 app 就绪,监听 ws://0.0.0.0:8799(长期记忆:{len(memory.facts)} 条)")
 
     async def run():
-        async with serve(E, verses):
+        async with serve(E, verses, memory=memory):
             await asyncio.Future()   # 永久运行
     asyncio.run(run())
 

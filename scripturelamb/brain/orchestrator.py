@@ -7,9 +7,12 @@ from . import protocol, emotion, tts, stt
 
 def _answer_to_messages(text, E, verses, ctx):
     history = ctx.history()                       # 仅上文(不含当前这句)
-    ans, mode, hits = app.answer(text, E, verses, history=history)
+    memories = ctx.memory.retrieve(text) if ctx.memory else None   # 长期记忆检索
+    ans, mode, hits = app.answer(text, E, verses, history=history, memories=memories)
     ctx.add_user(text)                            # 记录本轮
     ctx.add_assistant(ans)
+    if ctx.memory:
+        ctx.memory.remember_from(text, ans)       # 抽取用户事实入长期记忆
     tag = emotion.derive(mode, text, ans)         # 按用户这句话的内容选情绪
     if tts.available():
         audio = base64.b64encode(tts.synthesize(ans)).decode("ascii")

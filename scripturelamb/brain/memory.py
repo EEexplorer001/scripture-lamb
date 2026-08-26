@@ -72,3 +72,8 @@ class MemoryStore:
         sims = self._emb @ q
         idx = np.argsort(-sims)[:k]
         return [self.facts[i] for i in idx]
+
+    def remember_from(self, user_text, answer_text=""):
+        # 从这轮对话抽取用户事实并入库(答后调用)。
+        for f in extract_facts(user_text, answer_text):
+            self.add(f)

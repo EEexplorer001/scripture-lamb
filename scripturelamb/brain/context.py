@@ -14,8 +14,9 @@ def _default_max_turns():
 
 
 class Context:
-    def __init__(self, max_turns=None):
+    def __init__(self, max_turns=None, memory=None):
         self.max_turns = _default_max_turns() if max_turns is None else max_turns
+        self.memory = memory          # 可选:MemoryStore(长期记忆);None=只有短期
         self._turns = []   # [{"role":"user"/"assistant","content":str}]
 
     def add_user(self, text):

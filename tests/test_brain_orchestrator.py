@@ -20,7 +20,7 @@ def test_hello_acks_idle(monkeypatch, sample_verses):
 def test_user_text_full_sequence(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     monkeypatch.setattr(app, "answer",
-                        lambda q, E, v, history=None: ("神爱世人", "faith", [("约翰福音 3:16", "神爱世人", 1.0)]))
+                        lambda q, E, v, history=None, memories=None: ("神爱世人", "faith", [("约翰福音 3:16", "神爱世人", 1.0)]))
     outs = orchestrator.handle_inbound(
         {"type": "user_text", "text": "约翰福音3:16"}, None, sample_verses, _ctx())
     assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
@@ -46,7 +46,7 @@ def test_unknown_type_returns_error(monkeypatch, sample_verses):
 def test_audio_path_uses_stt(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     monkeypatch.setattr(_stt_mod, "transcribe", lambda pcm, rate=16000: "约翰福音3:16")
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None: ("神爱世人", "faith", []))
     outs = orchestrator.handle_inbound(
         {"type": "audio", "format": "pcm16", "rate": 16000, "data": "AAAA"},
         None, sample_verses, _ctx())
@@ -57,7 +57,7 @@ def test_audio_path_uses_stt(monkeypatch, sample_verses):
 def test_say_includes_audio_when_tts_available(monkeypatch, sample_verses):
     monkeypatch.setattr(_tts_mod, "available", lambda: True)
     monkeypatch.setattr(_tts_mod, "synthesize", lambda text: b"WAVDATA")
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None: ("答", "life", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None: ("答", "life", []))
     outs = orchestrator.handle_inbound({"type": "user_text", "text": "hi"}, None, sample_verses, _ctx())
     say = [o for o in outs if o["type"] == "say"][0]
     import base64
@@ -68,7 +68,7 @@ def test_multi_turn_accumulates_and_passes_history(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     seen = []
 
-    def fake_answer(q, E, v, history=None):
+    def fake_answer(q, E, v, history=None, memories=None):
         seen.append(history)
         return (f"R:{q}", "life", [])
     monkeypatch.setattr(app, "answer", fake_answer)
@@ -78,3 +78,32 @@ def test_multi_turn_accumulates_and_passes_history(monkeypatch, sample_verses):
     assert seen[0] == []                                          # 第1轮无历史
     assert seen[1] == [{"role": "user", "content": "A"},         # 第2轮带上第1轮
                        {"role": "assistant", "content": "R:A"}]
+
+
+class _FakeMem:
+    def __init__(self):
+        self.retrieved = []
+        self.remembered = []
+
+    def retrieve(self, q, k=5):
+        self.retrieved.append(q)
+        return ["用户名叫张语孟"]
+
+    def remember_from(self, u, a=""):
+        self.remembered.append((u, a))
+
+
+def test_long_term_memory_retrieved_and_stored(monkeypatch, sample_verses):
+    _no_tts(monkeypatch)
+    seen = {}
+
+    def fake_answer(q, E, v, history=None, memories=None):
+        seen["memories"] = memories
+        return ("答", "life", [])
+    monkeypatch.setattr(app, "answer", fake_answer)
+    fm = _FakeMem()
+    ctx = Context(memory=fm)
+    orchestrator.handle_inbound({"type": "user_text", "text": "我叫什么"}, None, sample_verses, ctx)
+    assert fm.retrieved == ["我叫什么"]                       # 答前检索
+    assert seen["memories"] == ["用户名叫张语孟"]             # 检索到的记忆注入了 answer
+    assert fm.remembered == [("我叫什么", "答")]              # 答后入库
