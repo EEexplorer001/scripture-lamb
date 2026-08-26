@@ -23,3 +23,31 @@ def test_server_roundtrip_user_text(monkeypatch, sample_verses):
     outs = asyncio.run(scenario())
     assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
     assert outs[2]["text"] == "神爱世人"
+
+
+def test_hello_then_user_text_full_message_order(monkeypatch, sample_verses):
+    # 复刻真实客户端顺序:先 hello 再 user_text。
+    # hello 会先回一个 state(idle) —— 客户端【必须消费它】,否则会和后续问题的消息
+    # 错位一格(曾导致"第一个问题永远卡住")。本测试锁定完整下行顺序。
+    import websockets
+    from scripturelamb.brain import server, tts as _tts
+    from scripturelamb import app
+    monkeypatch.setattr(_tts, "available", lambda: False)
+    monkeypatch.setattr(app, "answer", lambda q, E, v: ("神爱世人", "faith", []))
+
+    async def scenario():
+        async with server.serve(None, sample_verses, host="127.0.0.1", port=8793):
+            async with websockets.connect("ws://127.0.0.1:8793") as ws:
+                await ws.send(json.dumps({"type": "hello", "caps": []}))
+                await ws.send(json.dumps({"type": "user_text", "text": "约3:16"}))
+                got = []
+                for _ in range(5):
+                    got.append(json.loads(await asyncio.wait_for(ws.recv(), 10)))
+                return got
+
+    outs = asyncio.run(scenario())
+    # hello 的 idle 在最前;随后才是这一问的 thinking/action/say/idle
+    assert outs[0] == {"type": "state", "phase": "idle"}         # hello 的应答
+    assert [o["type"] for o in outs[1:]] == ["state", "action", "say", "state"]
+    assert outs[1]["phase"] == "thinking" and outs[4]["phase"] == "idle"
+    assert outs[3]["text"] == "神爱世人"
