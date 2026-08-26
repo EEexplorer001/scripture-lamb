@@ -6,9 +6,16 @@ def test_state_message():
     assert protocol.state("thinking") == {"type": "state", "phase": "thinking"}
 
 
-def test_action_message():
+def test_action_message_defaults():
     assert protocol.action("warm", "nod") == {
-        "type": "action", "emotion": "warm", "gesture": "nod"}
+        "type": "action", "emotion": "warm", "gesture": "nod",
+        "intensity": 0.5, "duration": 1.5}
+
+
+def test_action_message_with_intensity_duration():
+    assert protocol.action("comforting", "lean_in", intensity=0.85, duration=2.5) == {
+        "type": "action", "emotion": "comforting", "gesture": "lean_in",
+        "intensity": 0.85, "duration": 2.5}
 
 
 def test_say_message_defaults():

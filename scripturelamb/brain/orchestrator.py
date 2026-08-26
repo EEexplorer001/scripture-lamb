@@ -14,7 +14,8 @@ def _answer_to_messages(text, E, verses):
         audio = None
     refs = [h[0] for h in hits]
     return [
-        protocol.action(tag["emotion"], tag["gesture"]),
+        protocol.action(tag["emotion"], tag["gesture"],
+                        tag["intensity"], tag["duration"]),
         protocol.say(ans, audio, refs),
     ]
 

@@ -6,8 +6,9 @@ def state(phase):
     return {"type": "state", "phase": phase}
 
 
-def action(emotion, gesture):
-    return {"type": "action", "emotion": emotion, "gesture": gesture}
+def action(emotion, gesture, intensity=0.5, duration=1.5):
+    return {"type": "action", "emotion": emotion, "gesture": gesture,
+            "intensity": intensity, "duration": duration}
 
 
 def say(text, audio=None, refs=None):
