@@ -10,8 +10,9 @@ def _make_handler(E, verses):
             try:
                 msg = protocol.parse_inbound(raw)
                 outs = orchestrator.handle_inbound(msg, E, verses)
-            except ValueError as e:
-                outs = [protocol.error(str(e))]
+            except Exception as e:
+                # 任何失败都回错误 + idle,别让身体端一直干等
+                outs = [protocol.error(str(e)), protocol.state("idle")]
             for o in outs:
                 await ws.send(json.dumps(o, ensure_ascii=False))
     return handler
