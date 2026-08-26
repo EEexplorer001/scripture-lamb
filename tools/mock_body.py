@@ -9,6 +9,7 @@ URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
 async def main():
     async with websockets.connect(URL) as ws:
         await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker"]}))
+        await ws.recv()   # 必须读走握手应答(state idle),否则它会被当成第一个问题的结束符,造成消息错位一格
         print("已连大脑。输入问题(:q 退出)")
         loop = asyncio.get_event_loop()
         while True:
