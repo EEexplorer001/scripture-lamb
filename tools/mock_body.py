@@ -20,7 +20,8 @@ async def main():
             while True:
                 o = json.loads(await ws.recv())
                 if o["type"] == "action":
-                    print(f"  [表情 {o['emotion']} / 动作 {o['gesture']}]")
+                    print(f"  [表情 {o['emotion']} / 动作 {o['gesture']} / "
+                          f"强度 {o['intensity']} / 时长 {o['duration']}s]")
                 elif o["type"] == "say":
                     print(f"🧠 {o['text']}")
                     if o.get("refs"):
