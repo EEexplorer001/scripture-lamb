@@ -5,6 +5,9 @@ import numpy as np
 OLLAMA      = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 CHAT_MODEL  = os.environ.get("CHAT_MODEL", "qwen2.5:14b")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3")
+# 显式设上下文窗口:Ollama 默认按显存档给(我们机器实测仅 4096),会静默截断历史/记忆。
+# 调高以容纳会话历史 + 注入的长期记忆(代价:KV 缓存吃显存)。
+NUM_CTX     = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 
 
 def post(path, payload):
@@ -17,7 +20,8 @@ def post(path, payload):
 
 def chat(messages, model=None):
     resp = post("/api/chat", {"model": model or CHAT_MODEL,
-                              "stream": False, "messages": messages})
+                              "stream": False, "messages": messages,
+                              "options": {"num_ctx": NUM_CTX}})
     return resp["message"]["content"]
 
 
