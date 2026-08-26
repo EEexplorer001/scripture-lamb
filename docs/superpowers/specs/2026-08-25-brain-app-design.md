@@ -78,20 +78,27 @@ M1 目标:把已完成的 M0(读经 RAG)升级成一个**能被机器人身体�
 {"type":"error","message":"…"}
 ```
 
-一次问答的下行时序:`state(thinking)` → `action(emotion,gesture)` → `say(text,audio,refs)` → `state(idle)`。
+一次问答的下行时序:`state(thinking)` → `action(emotion,gesture,intensity,duration)` → `say(text,audio,refs)` → `state(idle)`。
 
-## 情绪/动作词表(v1,规则映射)
+## 表达契约(Expression Vocabulary)—— 脑↔身的分层核心
 
-v1 用**纯函数规则**从 `(mode, 文字)` 推情绪(确定性、可测;后续可升级为 LLM 直接产出):
+**设计依据(参照 Reachy Mini 实证)**:Reachy 的 AI 层同样只发**语义命名**(如 `antennas.happy()`、播命名情绪);**具体角度/轨迹住在身体端**——每个情绪 = 一段 50Hz 采样的 JSON 轨迹,`goto_target` 在设备上做逆运动学(6 自由度位姿→9 舵机)。**结论:大脑发语义、身体细化数值,这是正确分层;把角度写进大脑会把大脑焊死在某一种硬件上。**
 
-| mode | 默认 emotion | 默认 gesture |
-|---|---|---|
-| faith | `warm` | `nod` |
-| life | `cheerful` | `tilt` |
-| professional | `neutral` | `none` |
-| crisis | `concerned` | `lean_in` |
+据此,情绪/动作词表抽成**独立契约层 `vocabulary.py`(纯数据、零角度、单一权威)**,`emotion/protocol/orchestrator` 都依赖它,身体端将来也读同一份契约来实现动画库。
 
-身体端把 emotion/gesture 映射成**它自己的**渲染(屏幕脸表情 / 头部动作)——大脑不关心怎么演。
+- **EMOTIONS**(9):warm / joyful / curious / thoughtful / comforting / reverent / playful / concerned / calm
+- **GESTURES**(8):nod / tilt / lean_in / perk_up / gentle_sway / look_up / settle / none
+- **mode → (emotion, gesture, intensity[0~1], duration[秒])**(v1 规则映射,确定性可测):
+
+| mode | emotion | gesture | intensity | duration |
+|---|---|---|---|---|
+| faith | `warm` | `nod` | 0.6 | 2.0 |
+| life | `joyful` | `tilt` | 0.5 | 1.5 |
+| professional | `calm` | `none` | 0.3 | 1.0 |
+| crisis | `comforting` | `lean_in` | 0.85 | 2.5 |
+| (兜底 DEFAULT) | `calm` | `settle` | 0.3 | 1.5 |
+
+`intensity/duration` 是给身体端的**强度/时长提示(仍非角度)**,身体可据此缩放动画。**身体端职责(M2/M3)**:把每个语义名映射成**具体轨迹(角度随时间)**——用 Reachy 硬件则复用其 emotions-library,自定义身体则自建(可用 Marionette 之类工具录制)。大脑与本契约都不动。
 
 ## 模块结构(扩展现有 scripturelamb 包)
 
@@ -100,11 +107,13 @@ scripturelamb/
   (已有:client / index / router / prompts / app)
   brain/
     __init__.py
+    vocabulary.py # 表达契约:EMOTIONS/GESTURES/MODE_EXPRESSION(纯数据,零角度,单一权威)
     protocol.py   # 消息构造/校验(纯函数,可测)
-    emotion.py    # (mode, text) -> {emotion, gesture}(纯函数,可测)
+    emotion.py    # (mode, text) -> {emotion, gesture, intensity, duration}(依赖 vocabulary)
     stt.py        # 语音转文字封装(实现调外部 whisper 二进制)
     tts.py        # 文字转语音封装(实现调外部 piper 二进制)
-    server.py     # WebSocket 服务 + 编排(上行→STT→answer→emotion→TTS→下行)
+    orchestrator.py # 编排(上行→STT→answer→emotion→TTS→下行,纯函数可测)
+    server.py     # 薄 WebSocket 壳(套在 orchestrator 外)
 ```
 
 ## 依赖策略(延续 M0"极简依赖")
