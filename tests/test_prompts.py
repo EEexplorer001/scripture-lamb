@@ -7,6 +7,11 @@ def test_personas_share_base():
     assert "小羊" in prompts.PROFESSIONAL_SYSTEM
 
 
+def test_all_personas_have_anti_confabulation_guard():
+    for sys in (prompts.FAITH_SYSTEM, prompts.LIFE_SYSTEM, prompts.PROFESSIONAL_SYSTEM):
+        assert "编造" in sys and "真正说过" in sys        # 别替对方编造事实
+
+
 def test_faith_system_is_strict():
     assert "不" in prompts.FAITH_SYSTEM and "出处" in prompts.FAITH_SYSTEM
 

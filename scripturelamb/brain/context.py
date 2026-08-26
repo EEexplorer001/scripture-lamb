@@ -1,12 +1,21 @@
 # 会话对象(短期记忆)。纯逻辑,无模型依赖。
 # 是长期记忆/人格将来要插的那根梁:后续可在此挂 memory 句柄、persona 等字段。
+import os
 
 DEFAULT_MAX_TURNS = 12   # 最近 12 条(约 6 轮),按轮数截断;token 级截断留后续
 
 
+def _default_max_turns():
+    # 可调:环境变量 MEMORY_MAX_TURNS 覆盖默认值(非法值则回退默认)
+    try:
+        return int(os.environ.get("MEMORY_MAX_TURNS", DEFAULT_MAX_TURNS))
+    except ValueError:
+        return DEFAULT_MAX_TURNS
+
+
 class Context:
-    def __init__(self, max_turns=DEFAULT_MAX_TURNS):
-        self.max_turns = max_turns
+    def __init__(self, max_turns=None):
+        self.max_turns = _default_max_turns() if max_turns is None else max_turns
         self._turns = []   # [{"role":"user"/"assistant","content":str}]
 
     def add_user(self, text):

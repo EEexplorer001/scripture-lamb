@@ -33,3 +33,16 @@ def test_history_max_turns_override():
     for i in range(5):
         c.add_user(f"u{i}")
     assert len(c.history(max_turns=2)) == 2
+
+
+def test_max_turns_configurable_via_env(monkeypatch):
+    monkeypatch.setenv("MEMORY_MAX_TURNS", "3")
+    c = Context()                    # 不显式传 → 读环境变量
+    for i in range(10):
+        c.add_user(f"u{i}")
+    assert len(c.history()) == 3
+
+
+def test_env_invalid_falls_back_to_default(monkeypatch):
+    monkeypatch.setenv("MEMORY_MAX_TURNS", "abc")
+    assert Context().max_turns == 12
