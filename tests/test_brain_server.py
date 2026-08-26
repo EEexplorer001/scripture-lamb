@@ -9,7 +9,7 @@ def test_server_roundtrip_user_text(monkeypatch, sample_verses):
     from scripturelamb.brain import server, tts as _tts
     from scripturelamb import app
     monkeypatch.setattr(_tts, "available", lambda: False)
-    monkeypatch.setattr(app, "answer", lambda q, E, v: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None: ("神爱世人", "faith", []))
 
     async def scenario():
         async with server.serve(None, sample_verses, host="127.0.0.1", port=8799):
@@ -33,7 +33,7 @@ def test_hello_then_user_text_full_message_order(monkeypatch, sample_verses):
     from scripturelamb.brain import server, tts as _tts
     from scripturelamb import app
     monkeypatch.setattr(_tts, "available", lambda: False)
-    monkeypatch.setattr(app, "answer", lambda q, E, v: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None: ("神爱世人", "faith", []))
 
     async def scenario():
         async with server.serve(None, sample_verses, host="127.0.0.1", port=8793):

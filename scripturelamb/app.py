@@ -4,27 +4,34 @@ from .client import chat
 from . import router, index, prompts
 
 
-def answer(query, E, verses):
+def _msgs(system, history, user):
+    # 消息 = system + 短期会话历史 + 当前 user。history 为 None 时等价单轮(向后兼容)。
+    return [{"role": "system", "content": system},
+            *(history or []),
+            {"role": "user", "content": user}]
+
+
+def answer(query, E, verses, history=None):
     # 1) 危机硬兜底(不经模型)
     if router.crisis_gate(query):
         return prompts.build_crisis_response(), "crisis", []
     # 2) 其余三类交 LLM 分类
     mode = router.classify(query)
     if mode == "professional":
-        text = chat([{"role": "system", "content": prompts.PROFESSIONAL_SYSTEM},
-                     {"role": "user", "content": prompts.build_professional_prompt(query)}])
+        text = chat(_msgs(prompts.PROFESSIONAL_SYSTEM, history,
+                          prompts.build_professional_prompt(query)))
         return text, "professional", []
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
         hits = index.merge_hits(ref_hits, sem_hits)
-        text = chat([{"role": "system", "content": prompts.FAITH_SYSTEM},
-                     {"role": "user", "content": prompts.build_faith_prompt(query, hits)}])
+        text = chat(_msgs(prompts.FAITH_SYSTEM, history,
+                          prompts.build_faith_prompt(query, hits)))
         return text, "faith", hits
     # life:轻量检索,经文仅作可选安慰,不列入展示
     sem_hits = index.retrieve(query, E, verses, k=3)
-    text = chat([{"role": "system", "content": prompts.LIFE_SYSTEM},
-                 {"role": "user", "content": prompts.build_life_prompt(query, sem_hits)}])
+    text = chat(_msgs(prompts.LIFE_SYSTEM, history,
+                      prompts.build_life_prompt(query, sem_hits)))
     return text, "life", []
 
 
