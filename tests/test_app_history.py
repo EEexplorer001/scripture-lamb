@@ -24,3 +24,21 @@ def test_answer_without_history_is_system_then_user(monkeypatch, sample_verses):
     monkeypatch.setattr(app, "chat", lambda msgs, model=None: captured.setdefault("m", msgs) or "ok")
     app.answer("B", None, sample_verses)                     # 不传 history
     assert [m["role"] for m in captured["m"]] == ["system", "user"]
+
+
+def test_answer_injects_memories_into_system(monkeypatch, sample_verses):
+    _stub_life(monkeypatch)
+    captured = {}
+    monkeypatch.setattr(app, "chat", lambda msgs, model=None: captured.setdefault("m", msgs) or "ok")
+    app.answer("B", None, sample_verses, memories=["用户名叫张语孟", "'语'取自《论语》"])
+    sys = captured["m"][0]
+    assert sys["role"] == "system"
+    assert "张语孟" in sys["content"] and "论语" in sys["content"]
+
+
+def test_answer_no_memories_leaves_system_plain(monkeypatch, sample_verses):
+    _stub_life(monkeypatch)
+    captured = {}
+    monkeypatch.setattr(app, "chat", lambda msgs, model=None: captured.setdefault("m", msgs) or "ok")
+    app.answer("B", None, sample_verses)
+    assert "关于对方你已知道" not in captured["m"][0]["content"]
