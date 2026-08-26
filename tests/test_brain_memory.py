@@ -43,3 +43,27 @@ def test_add_empty_is_noop(monkeypatch, tmp_path):
     s = mem.MemoryStore(str(tmp_path))
     s.add("   ")
     assert s.facts == []
+
+
+def test_extract_parses_lines(monkeypatch):
+    monkeypatch.setattr(mem, "chat",
+                        lambda msgs, model=None: "用户名叫张语孟\n'语'取自《论语》\n'孟'取自《孟子》")
+    facts = mem.extract_facts("我叫张语孟,论语的语孟子的孟", "")
+    assert facts == ["用户名叫张语孟", "'语'取自《论语》", "'孟'取自《孟子》"]
+
+
+def test_extract_none_returns_empty(monkeypatch):
+    monkeypatch.setattr(mem, "chat", lambda msgs, model=None: "无")
+    assert mem.extract_facts("嗯嗯", "") == []
+
+
+def test_extract_strips_bullets(monkeypatch):
+    monkeypatch.setattr(mem, "chat", lambda msgs, model=None: "- 用户喜欢喝茶\n* 用户在深圳")
+    assert mem.extract_facts("...", "") == ["用户喜欢喝茶", "用户在深圳"]
+
+
+def test_extract_handles_chat_error(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(mem, "chat", boom)
+    assert mem.extract_facts("x") == []
