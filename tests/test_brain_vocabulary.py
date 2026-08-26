@@ -6,26 +6,35 @@ def test_emotions_and_gestures_are_sets():
     assert "nod" in v.GESTURES and "none" in v.GESTURES
 
 
-def test_every_mode_maps_to_valid_expression():
-    # 每个 mode 的 (emotion, gesture) 都必须在词表内(契约自洽)
-    for mode, (emotion, gesture, intensity, duration) in v.MODE_EXPRESSION.items():
+def test_every_emotion_style_is_valid():
+    # 每个情绪的风格 (gesture, intensity, duration) 都必须自洽
+    for emotion, (gesture, intensity, duration) in v.EMOTION_STYLE.items():
+        assert emotion in v.EMOTIONS, emotion
+        assert gesture in v.GESTURES, emotion
+        assert 0.0 <= intensity <= 1.0, emotion
+        assert duration > 0, emotion
+
+
+def test_all_emotions_have_a_style():
+    assert set(v.EMOTION_STYLE) == v.EMOTIONS
+
+
+def test_mode_defaults_are_valid_emotions():
+    for mode, emotion in v.MODE_DEFAULT_EMOTION.items():
         assert emotion in v.EMOTIONS, mode
-        assert gesture in v.GESTURES, mode
-        assert 0.0 <= intensity <= 1.0, mode
-        assert duration > 0, mode
+    assert v.DEFAULT_EMOTION in v.EMOTIONS
 
 
-def test_default_is_valid():
-    emotion, gesture, intensity, duration = v.DEFAULT
-    assert emotion in v.EMOTIONS and gesture in v.GESTURES
-    assert 0.0 <= intensity <= 1.0 and duration > 0
+def test_four_modes_covered():
+    assert set(v.MODE_DEFAULT_EMOTION) == {"faith", "life", "professional", "crisis"}
+
+
+def test_style_lookup_and_fallback():
+    assert v.style("comforting") == ("lean_in", 0.85, 2.5)
+    assert v.style("nonexistent") == v.EMOTION_STYLE[v.DEFAULT_EMOTION]
 
 
 def test_is_valid():
     assert v.is_valid("warm", "nod") is True
     assert v.is_valid("warm", "backflip") is False
     assert v.is_valid("smug", "nod") is False
-
-
-def test_four_modes_covered():
-    assert set(v.MODE_EXPRESSION) == {"faith", "life", "professional", "crisis"}

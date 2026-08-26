@@ -10,7 +10,7 @@ def _answer_to_messages(text, E, verses, ctx):
     ans, mode, hits = app.answer(text, E, verses, history=history)
     ctx.add_user(text)                            # 记录本轮
     ctx.add_assistant(ans)
-    tag = emotion.derive(mode, ans)
+    tag = emotion.derive(mode, text, ans)         # 按用户这句话的内容选情绪
     if tts.available():
         audio = base64.b64encode(tts.synthesize(ans)).decode("ascii")
     else:
