@@ -2,14 +2,16 @@
 import contextlib, json
 import websockets
 from . import protocol, orchestrator
+from .context import Context
 
 
 def _make_handler(E, verses):
     async def handler(ws):
+        ctx = Context()                 # 每个连接=一次会话,持短期记忆
         async for raw in ws:
             try:
                 msg = protocol.parse_inbound(raw)
-                outs = orchestrator.handle_inbound(msg, E, verses)
+                outs = orchestrator.handle_inbound(msg, E, verses, ctx)
             except Exception as e:
                 # 任何失败都回错误 + idle,别让身体端一直干等
                 outs = [protocol.error(str(e)), protocol.state("idle")]
