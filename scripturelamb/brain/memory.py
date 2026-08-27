@@ -77,3 +77,7 @@ class MemoryStore:
         # 从这轮对话抽取用户事实并入库(答后调用)。
         for f in extract_facts(user_text, answer_text):
             self.add(f)
+
+    def recent(self, n=5):
+        # 最近 n 条事实(供主动问候用)。
+        return self.facts[-n:]

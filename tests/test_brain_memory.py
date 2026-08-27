@@ -75,3 +75,11 @@ def test_remember_from_extracts_and_adds(monkeypatch, tmp_path):
     s = mem.MemoryStore(str(tmp_path))
     s.remember_from("我叫张语孟", "你好")
     assert s.facts == ["用户名叫张语孟"]
+
+
+def test_recent(monkeypatch, tmp_path):
+    monkeypatch.setattr(mem, "embed", _fake_embed)
+    s = mem.MemoryStore(str(tmp_path))
+    for t in ("a张语孟", "b茶", "c张语孟"):
+        s.add(t)
+    assert s.recent(2) == ["b茶", "c张语孟"]
