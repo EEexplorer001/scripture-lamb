@@ -42,3 +42,12 @@ def test_answer_no_memories_leaves_system_plain(monkeypatch, sample_verses):
     monkeypatch.setattr(app, "chat", lambda msgs, model=None: captured.setdefault("m", msgs) or "ok")
     app.answer("B", None, sample_verses)
     assert "关于对方你已知道" not in captured["m"][0]["content"]
+
+
+def test_answer_injects_time_into_system(monkeypatch, sample_verses):
+    _stub_life(monkeypatch)
+    captured = {}
+    monkeypatch.setattr(app, "chat", lambda msgs, model=None: captured.setdefault("m", msgs) or "ok")
+    app.answer("B", None, sample_verses, time_ctx="当前:2026年8月27日 周四 晚上")
+    sysmsg = captured["m"][0]["content"]
+    assert "当前时间" in sysmsg and "晚上" in sysmsg

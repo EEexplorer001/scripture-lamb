@@ -2,13 +2,14 @@
 # 纯编排,依赖的 app.answer / stt / tts 均可被测试 monkeypatch。ctx 持短期会话记忆。
 import base64
 from scripturelamb import app
-from . import protocol, emotion, tts, stt
+from . import protocol, emotion, tts, stt, vocabulary, timectx, initiative
 
 
 def _answer_to_messages(text, E, verses, ctx):
     history = ctx.history()                       # 仅上文(不含当前这句)
     memories = ctx.memory.retrieve(text) if ctx.memory else None   # 长期记忆检索
-    ans, mode, hits = app.answer(text, E, verses, history=history, memories=memories)
+    ans, mode, hits = app.answer(text, E, verses, history=history, memories=memories,
+                                 time_ctx=timectx.now_context())
     ctx.add_user(text)                            # 记录本轮
     ctx.add_assistant(ans)
     if ctx.memory:
@@ -31,9 +32,21 @@ def _respond(text, E, verses, ctx):
             + [protocol.state("idle")])
 
 
+def _greeting_messages(ctx):
+    # 连上即主动开口:结合已知记忆 + 当前时间打个招呼。
+    g, i, d = vocabulary.style("warm")
+    text = initiative.greeting(ctx.memory.recent(), timectx.now_context())
+    return [protocol.state("thinking"),
+            protocol.action("warm", g, i, d),
+            protocol.say(text, None, []),
+            protocol.state("idle")]
+
+
 def handle_inbound(msg, E, verses, ctx):
     t = msg.get("type")
     if t == "hello":
+        if ctx.memory and ctx.memory.facts:       # 认识对方 → 主动问候
+            return _greeting_messages(ctx)
         return [protocol.state("idle")]
     if t == "touch":
         return []                       # v1 暂不处理触摸
