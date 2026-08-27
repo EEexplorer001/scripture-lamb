@@ -57,7 +57,7 @@ def test_server_fires_proactive_when_idle(monkeypatch, sample_verses):
     # 静默时,后台主动循环应自发下发一句(用短阈值 + 打桩 choose/proactive 令其确定)
     import websockets
     from scripturelamb.brain import server, proactive, initiative
-    monkeypatch.setattr(proactive, "choose", lambda rng, avoid=None: "check_in")
+    monkeypatch.setattr(proactive, "choose", lambda rng, **kw: "check_in")
     monkeypatch.setattr(initiative, "proactive", lambda b, m, w="": "在吗?想你了。")
 
     async def scenario():

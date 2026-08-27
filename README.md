@@ -55,6 +55,14 @@ STT/TTS 可选:装好 whisper.cpp / piper 二进制并设 `WHISPER_BIN/WHISPER_M
 `PIPER_BIN/PIPER_MODEL` 后自动启用语音。协议消息集见
 `docs/superpowers/specs/2026-08-25-brain-app-design.md`(身体端对接的"合同")。
 
+### 旋钮(环境变量)
+- `MEMORY_MAX_TURNS`(短期记忆轮数,默认 12)、`OLLAMA_NUM_CTX`(上下文 token,默认 8192)
+- `PROACTIVE_ACTIVITY`(0~1 活跃度,默认 0.3;越高越爱主动、越少发呆)
+- `PROACTIVE_SPEECH`(默认 1;设 `0`=**只主动做动作、绝不主动说话**)
+- `PROACTIVE_THRESHOLD_S`(静默多久才考虑主动,默认 180)
+- `WORLD_SENSE`(默认 0/纯本地;设 `1`+`WORLD_LAT`/`WORLD_LON` 拉真实天气)
+- 消息带 `origin`:`proactive`(主动)/ `reply`(回复),身体端可据此区分。
+
 ## 测试
 ```bash
 ./.venv/bin/pytest -m "not integration"   # 纯逻辑,秒过,不需 Ollama

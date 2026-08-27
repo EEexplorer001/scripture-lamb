@@ -7,9 +7,12 @@ from .context import Context
 
 IDLE_THRESHOLD_S = float(os.environ.get("PROACTIVE_THRESHOLD_S", "180"))
 IDLE_COOLDOWN_S = float(os.environ.get("PROACTIVE_COOLDOWN_S", "180"))
+# 活跃度 0~1(越高越爱主动、越少发呆);主动说话开关(关=只主动做动作,绝不主动说话)。
+ACTIVITY = float(os.environ.get("PROACTIVE_ACTIVITY", "0.3"))
+ALLOW_SPEECH = os.environ.get("PROACTIVE_SPEECH", "1").lower() in ("1", "true", "on", "yes")
 
 
-def _make_handler(E, verses, memory, idle_threshold, idle_cooldown):
+def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, allow_speech):
     async def handler(ws):
         ctx = Context(memory=memory)                 # 每连接一次会话(短期);长期记忆跨连接共享
         state = proactive.SessionState(last_activity=time.monotonic(),
@@ -27,19 +30,26 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown):
             return await asyncio.to_thread(initiative.proactive, behavior, mems,
                                            orchestrator._world_ctx())
 
-        async def send_proactive(behavior, text):
-            g, i, d = vocabulary.style("warm")
-            await send_msgs([protocol.action("warm", g, i, d),
-                             protocol.say(text, None, [])])
+        async def send_proactive(behavior, tier, text):
+            if tier == "gesture":                    # 只做动作、不说话
+                emo, ges = proactive.gesture_semantic(behavior)
+                _, i, d = vocabulary.style(emo)
+                await send_msgs([protocol.action(emo, ges, i, d, origin="proactive")])
+            else:                                    # 说话 + 动作
+                g, i, d = vocabulary.style("warm")
+                await send_msgs([protocol.action("warm", g, i, d, origin="proactive"),
+                                 protocol.say(text, None, [], origin="proactive")])
 
         async def idle_loop():
             avoid = None
+            eff_threshold = idle_threshold * (1.0 - 0.7 * min(1.0, max(0.0, activity)))  # 活跃度→缩短阈值
             while True:
-                await asyncio.sleep(random.uniform(idle_threshold * 0.4, idle_threshold))  # 随机间隔
+                await asyncio.sleep(random.uniform(eff_threshold * 0.4, eff_threshold))  # 随机间隔
                 try:
                     r = await proactive.tick(
                         state, gen=gen, send=send_proactive, clock=time.monotonic,
-                        rng=random, threshold=idle_threshold, cooldown=idle_cooldown, avoid=avoid)
+                        rng=random, threshold=eff_threshold, cooldown=idle_cooldown,
+                        activity=activity, allow_speech=allow_speech, avoid=avoid)
                     if r and r != "quiet":
                         avoid = r
                 except Exception:
@@ -68,10 +78,13 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown):
 
 @contextlib.asynccontextmanager
 async def serve(E, verses, host="0.0.0.0", port=8799, memory=None,
-                idle_threshold=None, idle_cooldown=None):
-    handler = _make_handler(E, verses, memory,
-                            IDLE_THRESHOLD_S if idle_threshold is None else idle_threshold,
-                            IDLE_COOLDOWN_S if idle_cooldown is None else idle_cooldown)
+                idle_threshold=None, idle_cooldown=None, activity=None, allow_speech=None):
+    handler = _make_handler(
+        E, verses, memory,
+        IDLE_THRESHOLD_S if idle_threshold is None else idle_threshold,
+        IDLE_COOLDOWN_S if idle_cooldown is None else idle_cooldown,
+        ACTIVITY if activity is None else activity,
+        ALLOW_SPEECH if allow_speech is None else allow_speech)
     async with websockets.serve(handler, host, port) as srv:
         yield srv
 

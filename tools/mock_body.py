@@ -8,11 +8,14 @@ URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
 
 def _show(o):
     t = o.get("type")
+    proactive = o.get("origin") == "proactive"
     if t == "action":
-        print(f"\n  [表情 {o['emotion']} / 动作 {o['gesture']} / "
+        who = "🐑主动 " if proactive else ""
+        print(f"\n  [{who}表情 {o['emotion']} / 动作 {o['gesture']} / "
               f"强度 {o['intensity']} / 时长 {o['duration']}s]")
     elif t == "say":
-        print(f"🧠 {o['text']}")
+        who = "🐑(主动)" if proactive else "🧠"
+        print(f"{who} {o['text']}")
         if o.get("refs"):
             print("   参考:", ", ".join(o["refs"]))
         print("你:", end="", flush=True)
