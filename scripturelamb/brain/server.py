@@ -14,7 +14,7 @@ ALLOW_SPEECH = os.environ.get("PROACTIVE_SPEECH", "1").lower() in ("1", "true", 
 
 def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, allow_speech):
     async def handler(ws):
-        ctx = Context(memory=memory)                 # 每连接一次会话(短期);长期记忆跨连接共享
+        ctx = Context(memory=memory, allow_speech=allow_speech)   # 会话(短期)+ 主动说话开关
         state = proactive.SessionState(last_activity=time.monotonic(),
                                        last_proactive=time.monotonic())
         send_lock = asyncio.Lock()                   # 输出通道互斥,主动/被动不交错

@@ -126,3 +126,11 @@ def test_hello_no_memory_just_idle(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     outs = orchestrator.handle_inbound({"type": "hello"}, None, sample_verses, Context())
     assert outs == [{"type": "state", "phase": "idle"}]        # 不认识→不主动
+
+
+def test_hello_greets_gesture_only_when_speech_off(monkeypatch, sample_verses):
+    _no_tts(monkeypatch)
+    ctx = Context(memory=_FakeMem(), allow_speech=False)      # 关了主动说话
+    outs = orchestrator.handle_inbound({"type": "hello"}, None, sample_verses, ctx)
+    assert not any(o["type"] == "say" for o in outs)          # ★问候不说话★
+    assert any(o["type"] == "action" and o["origin"] == "proactive" for o in outs)  # 但有主动动作
