@@ -107,6 +107,10 @@ def main():
     memory = MemoryStore(mem_path)
     _warmup()
     print(f"🧠 大脑 app 就绪,监听 ws://0.0.0.0:8799(长期记忆:{len(memory.facts)} 条)")
+    print(f"   ⚙️ 主动说话: {'开' if ALLOW_SPEECH else '关(只做动作)'} | "
+          f"活跃度: {ACTIVITY} | 静默阈值: {IDLE_THRESHOLD_S}s | "
+          f"天气: {'开' if os.environ.get('WORLD_SENSE', '0').lower() in ('1', 'true', 'on', 'yes') else '关'}",
+          flush=True)
 
     async def run():
         async with serve(E, verses, memory=memory):
