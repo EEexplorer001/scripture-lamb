@@ -49,3 +49,8 @@ def test_crisis_response_has_hotline_and_care():
     r = prompts.build_crisis_response()
     assert "988" in r                  # 美国求助热线
     assert "热线" in r
+
+
+def test_base_forbids_fabricating_external_world():
+    # 天气/环境只据真实数据,不编造(修"阴天却说阳光好")
+    assert "天气" in prompts.FAITH_SYSTEM and "编造" in prompts.LIFE_SYSTEM
