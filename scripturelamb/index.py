@@ -73,15 +73,38 @@ def _ref_maps(verses):
     return names, bcv
 
 
+_CN_DIGIT = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+             "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_NUM = r"[\d零〇一二三四五六七八九十百两]+"   # 阿拉伯或中文数字
+
+
+def cn_to_int(s):
+    # 阿拉伯或中文数字 → 整数(到几百,够章节;如"三章十六节"里的 三/十六)
+    if s.isdigit():
+        return int(s)
+    section = num = 0
+    for ch in s:
+        if ch in _CN_DIGIT:
+            num = _CN_DIGIT[ch]
+        elif ch == "十":
+            section += (num or 1) * 10
+            num = 0
+        elif ch == "百":
+            section += (num or 1) * 100
+            num = 0
+    return section + num
+
+
 def parse_refs(query, names):
     out = []
+    pat = re.compile(rf"\s*第?\s*({_NUM})\s*[章:：]\s*({_NUM})(?:\s*[-~至到]\s*({_NUM}))?节?")
     for bn in names:
         start = 0
         while (p := query.find(bn, start)) >= 0:
-            m = re.match(r"\s*第?\s*(\d+)\s*[章:：]\s*(\d+)(?:\s*[-~至到]\s*(\d+))?节?",
-                         query[p+len(bn):p+len(bn)+24])
+            m = pat.match(query[p+len(bn):p+len(bn)+24])
             if m:
-                c, v1 = int(m.group(1)), int(m.group(2)); v2 = int(m.group(3) or v1)
+                c, v1 = cn_to_int(m.group(1)), cn_to_int(m.group(2))
+                v2 = cn_to_int(m.group(3)) if m.group(3) else v1
                 out.append((bn, c, v1, v2))
             start = p + len(bn)
     return out

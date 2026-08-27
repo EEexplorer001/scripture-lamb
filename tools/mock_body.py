@@ -35,6 +35,8 @@ def _show(o):
         if o.get("audio"):
             _play(o["audio"])          # 有语音就出声
         print("你:", end="", flush=True)
+    elif t == "heard":
+        print(f"你(语音):{o['text']}")       # 识别到的语音文字,立刻回显
     elif t == "error":
         print(f"⚠️ 出错:{o['message']}")
 
