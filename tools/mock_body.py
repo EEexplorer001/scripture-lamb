@@ -1,41 +1,46 @@
 #!/usr/bin/env python3
-# 模拟身体:命令行打字 -> 发给大脑 app -> 打印下行消息(替代真机器人做端到端体验)
+# 模拟身体:后台协程持续接收并显示(被动回答 + 随时推来的主动消息),前台读键盘输入。
 import asyncio, json, sys
 import websockets
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
 
 
-async def show_until_idle(ws):
-    # 读并显示下行消息,直到 idle(hello 的主动问候、每轮回答都走这里)
-    while True:
-        o = json.loads(await ws.recv())
-        if o["type"] == "action":
-            print(f"  [表情 {o['emotion']} / 动作 {o['gesture']} / "
-                  f"强度 {o['intensity']} / 时长 {o['duration']}s]")
-        elif o["type"] == "say":
-            print(f"🧠 {o['text']}")
-            if o.get("refs"):
-                print("   参考:", ", ".join(o["refs"]))
-        elif o["type"] == "error":
-            print(f"⚠️ 出错:{o['message']}")
-        elif o["type"] == "state" and o["phase"] == "idle":
-            break
+def _show(o):
+    t = o.get("type")
+    if t == "action":
+        print(f"\n  [表情 {o['emotion']} / 动作 {o['gesture']} / "
+              f"强度 {o['intensity']} / 时长 {o['duration']}s]")
+    elif t == "say":
+        print(f"🧠 {o['text']}")
+        if o.get("refs"):
+            print("   参考:", ", ".join(o["refs"]))
+        print("你:", end="", flush=True)
+    elif t == "error":
+        print(f"⚠️ 出错:{o['message']}")
 
 
 async def main():
     async with websockets.connect(URL) as ws:
         await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker"]}))
-        print("已连大脑。输入问题(:q 退出)")
-        await show_until_idle(ws)          # "连上即主动问候"(认识你时才有)
+        print("已连大脑(它可能会在你静默时主动开口)。输入问题(:q 退出)")
+
+        async def receiver():
+            try:
+                async for raw in ws:
+                    _show(json.loads(raw))
+            except (websockets.ConnectionClosed, asyncio.CancelledError):
+                pass
+        recv_task = asyncio.create_task(receiver())
         loop = asyncio.get_event_loop()
-        while True:
-            q = await loop.run_in_executor(None, input, "\n你:")
-            if q.strip() in (":q", "quit", "exit"):
-                break
-            await ws.send(json.dumps({"type": "user_text", "text": q}))
-            print("🧠 (思考中…)")
-            await show_until_idle(ws)
+        try:
+            while True:
+                q = await loop.run_in_executor(None, input, "\n你:")
+                if q.strip() in (":q", "quit", "exit"):
+                    break
+                await ws.send(json.dumps({"type": "user_text", "text": q}))
+        finally:
+            recv_task.cancel()
 
 
 if __name__ == "__main__":

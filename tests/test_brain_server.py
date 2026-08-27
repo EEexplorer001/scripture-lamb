@@ -51,3 +51,24 @@ def test_hello_then_user_text_full_message_order(monkeypatch, sample_verses):
     assert [o["type"] for o in outs[1:]] == ["state", "action", "say", "state"]
     assert outs[1]["phase"] == "thinking" and outs[4]["phase"] == "idle"
     assert outs[3]["text"] == "神爱世人"
+
+
+def test_server_fires_proactive_when_idle(monkeypatch, sample_verses):
+    # 静默时,后台主动循环应自发下发一句(用短阈值 + 打桩 choose/proactive 令其确定)
+    import websockets
+    from scripturelamb.brain import server, proactive, initiative
+    monkeypatch.setattr(proactive, "choose", lambda rng, avoid=None: "check_in")
+    monkeypatch.setattr(initiative, "proactive", lambda b, m, w="": "在吗?想你了。")
+
+    async def scenario():
+        async with server.serve(None, sample_verses, host="127.0.0.1", port=8785,
+                                memory=None, idle_threshold=0.02, idle_cooldown=0.0):
+            async with websockets.connect("ws://127.0.0.1:8785") as ws:
+                await ws.send(json.dumps({"type": "hello"}))
+                for _ in range(40):
+                    o = json.loads(await asyncio.wait_for(ws.recv(), 3))
+                    if o["type"] == "say":
+                        return o["text"]
+        return None
+
+    assert asyncio.run(scenario()) == "在吗?想你了。"
