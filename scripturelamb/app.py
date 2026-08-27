@@ -4,9 +4,11 @@ from .client import chat
 from . import router, index, prompts
 
 
-def _msgs(system, history, user, memories=None):
-    # 消息 = (system + 长期记忆) + 短期会话历史 + 当前 user。
-    # history/memories 为空时等价单轮(向后兼容)。
+def _msgs(system, history, user, memories=None, time_ctx=None):
+    # 消息 = (system + 时间 + 长期记忆) + 短期会话历史 + 当前 user。
+    # 各注入项为空时等价单轮(向后兼容)。
+    if time_ctx:
+        system = system + f"\n\n【当前时间】{time_ctx}"
     if memories:
         system = (system + "\n\n【关于对方你已知道(据其亲口所说;以对方当下所说为准)】\n"
                   + "\n".join(f"- {m}" for m in memories))
@@ -15,7 +17,7 @@ def _msgs(system, history, user, memories=None):
             {"role": "user", "content": user}]
 
 
-def answer(query, E, verses, history=None, memories=None):
+def answer(query, E, verses, history=None, memories=None, time_ctx=None):
     # 1) 危机硬兜底(不经模型)
     if router.crisis_gate(query):
         return prompts.build_crisis_response(), "crisis", []
@@ -23,19 +25,19 @@ def answer(query, E, verses, history=None, memories=None):
     mode = router.classify(query)
     if mode == "professional":
         text = chat(_msgs(prompts.PROFESSIONAL_SYSTEM, history,
-                          prompts.build_professional_prompt(query), memories))
+                          prompts.build_professional_prompt(query), memories, time_ctx))
         return text, "professional", []
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
         hits = index.merge_hits(ref_hits, sem_hits)
         text = chat(_msgs(prompts.FAITH_SYSTEM, history,
-                          prompts.build_faith_prompt(query, hits), memories))
+                          prompts.build_faith_prompt(query, hits), memories, time_ctx))
         return text, "faith", hits
     # life:轻量检索,经文仅作可选安慰,不列入展示
     sem_hits = index.retrieve(query, E, verses, k=3)
     text = chat(_msgs(prompts.LIFE_SYSTEM, history,
-                      prompts.build_life_prompt(query, sem_hits), memories))
+                      prompts.build_life_prompt(query, sem_hits), memories, time_ctx))
     return text, "life", []
 
 
