@@ -9,18 +9,24 @@ def test_state_message():
 def test_action_message_defaults():
     assert protocol.action("warm", "nod") == {
         "type": "action", "emotion": "warm", "gesture": "nod",
-        "intensity": 0.5, "duration": 1.5}
+        "intensity": 0.5, "duration": 1.5, "origin": "reply"}
 
 
 def test_action_message_with_intensity_duration():
     assert protocol.action("comforting", "lean_in", intensity=0.85, duration=2.5) == {
         "type": "action", "emotion": "comforting", "gesture": "lean_in",
-        "intensity": 0.85, "duration": 2.5}
+        "intensity": 0.85, "duration": 2.5, "origin": "reply"}
+
+
+def test_origin_marks_proactive():
+    assert protocol.action("warm", "nod", origin="proactive")["origin"] == "proactive"
+    assert protocol.say("你好", origin="proactive")["origin"] == "proactive"
+    assert protocol.say("你好")["origin"] == "reply"          # 默认=回复
 
 
 def test_say_message_defaults():
     assert protocol.say("神爱世人") == {
-        "type": "say", "text": "神爱世人", "audio": None, "refs": []}
+        "type": "say", "text": "神爱世人", "audio": None, "refs": [], "origin": "reply"}
 
 
 def test_say_message_with_audio_and_refs():

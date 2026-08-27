@@ -6,13 +6,13 @@ def state(phase):
     return {"type": "state", "phase": phase}
 
 
-def action(emotion, gesture, intensity=0.5, duration=1.5):
+def action(emotion, gesture, intensity=0.5, duration=1.5, origin="reply"):
     return {"type": "action", "emotion": emotion, "gesture": gesture,
-            "intensity": intensity, "duration": duration}
+            "intensity": intensity, "duration": duration, "origin": origin}
 
 
-def say(text, audio=None, refs=None):
-    return {"type": "say", "text": text, "audio": audio, "refs": refs or []}
+def say(text, audio=None, refs=None, origin="reply"):
+    return {"type": "say", "text": text, "audio": audio, "refs": refs or [], "origin": origin}
 
 
 def error(message):
