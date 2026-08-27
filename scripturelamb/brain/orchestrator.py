@@ -40,8 +40,11 @@ def _respond(text, E, verses, ctx):
 
 
 def _greeting_messages(ctx):
-    # 连上即主动开口:结合已知记忆 + 当前时间打个招呼。
+    # 连上即主动打招呼。若关了主动说话 → 只做动作(不说话),尊重开关。
     g, i, d = vocabulary.style("warm")
+    if not getattr(ctx, "allow_speech", True):
+        return [protocol.action("warm", g, i, d, origin="proactive"),
+                protocol.state("idle")]
     text = initiative.greeting(ctx.memory.recent(), _world_ctx())
     return [protocol.state("thinking"),
             protocol.action("warm", g, i, d, origin="proactive"),
