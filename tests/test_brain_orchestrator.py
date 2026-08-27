@@ -26,7 +26,7 @@ def test_user_text_full_sequence(monkeypatch, sample_verses):
     assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
     assert outs[0]["phase"] == "thinking" and outs[-1]["phase"] == "idle"
     assert outs[1] == {"type": "action", "emotion": "warm", "gesture": "nod",
-                       "intensity": 0.6, "duration": 2.0}
+                       "intensity": 0.6, "duration": 2.0, "origin": "reply"}
     assert outs[2]["text"] == "神爱世人"
     assert outs[2]["refs"] == ["约翰福音 3:16"]
     assert outs[2]["audio"] is None

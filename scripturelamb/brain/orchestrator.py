@@ -44,8 +44,8 @@ def _greeting_messages(ctx):
     g, i, d = vocabulary.style("warm")
     text = initiative.greeting(ctx.memory.recent(), _world_ctx())
     return [protocol.state("thinking"),
-            protocol.action("warm", g, i, d),
-            protocol.say(text, None, []),
+            protocol.action("warm", g, i, d, origin="proactive"),
+            protocol.say(text, None, [], origin="proactive"),
             protocol.state("idle")]
 
 
