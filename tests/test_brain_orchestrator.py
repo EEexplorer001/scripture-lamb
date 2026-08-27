@@ -21,6 +21,7 @@ def test_user_text_full_sequence(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     monkeypatch.setattr(app, "answer",
                         lambda q, E, v, history=None, memories=None, time_ctx=None: ("神爱世人", "faith", [("约翰福音 3:16", "神爱世人", 1.0)]))
+    monkeypatch.setattr(orchestrator.gesture, "decide", lambda e, rng=None: "nod")   # 固定动作以断言
     outs = orchestrator.handle_inbound(
         {"type": "user_text", "text": "约翰福音3:16"}, None, sample_verses, _ctx())
     assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
@@ -50,8 +51,9 @@ def test_audio_path_uses_stt(monkeypatch, sample_verses):
     outs = orchestrator.handle_inbound(
         {"type": "audio", "format": "pcm16", "rate": 16000, "data": "AAAA"},
         None, sample_verses, _ctx())
-    assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
-    assert outs[2]["text"] == "神爱世人"
+    assert [o["type"] for o in outs] == ["heard", "state", "action", "say", "state"]  # 先回显识别文字
+    assert outs[0] == {"type": "heard", "text": "约翰福音3:16"}
+    assert outs[3]["text"] == "神爱世人"
 
 
 def test_say_includes_audio_when_tts_available(monkeypatch, sample_verses):

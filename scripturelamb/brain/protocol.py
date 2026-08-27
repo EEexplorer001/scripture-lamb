@@ -19,6 +19,11 @@ def error(message):
     return {"type": "error", "message": message}
 
 
+def heard(text):
+    # 回显识别到的语音文字(让身体/客户端显示"你说的是…")
+    return {"type": "heard", "text": text}
+
+
 def parse_inbound(raw):
     try:
         msg = json.loads(raw)

@@ -2,7 +2,7 @@
 # 纯编排,依赖的 app.answer / stt / tts 均可被测试 monkeypatch。ctx 持短期会话记忆。
 import base64
 from scripturelamb import app
-from . import protocol, emotion, tts, stt, vocabulary, timectx, initiative, world
+from . import protocol, emotion, tts, stt, vocabulary, timectx, initiative, world, normalize, gesture
 
 
 def _world_ctx():
@@ -27,8 +27,9 @@ def _answer_to_messages(text, E, verses, ctx):
     else:
         audio = None
     refs = [h[0] for h in hits]
+    g = gesture.decide(tag["emotion"])            # 独立策略:多数时候 none(不机械点头)
     return [
-        protocol.action(tag["emotion"], tag["gesture"], tag["intensity"], tag["duration"]),
+        protocol.action(tag["emotion"], g, tag["intensity"], tag["duration"]),
         protocol.say(ans, audio, refs),
     ]
 
@@ -61,9 +62,9 @@ def handle_inbound(msg, E, verses, ctx):
     if t == "touch":
         return []                       # v1 暂不处理触摸
     if t == "user_text":
-        return _respond(msg.get("text", ""), E, verses, ctx)
+        return _respond(normalize.to_simplified(msg.get("text", "")), E, verses, ctx)
     if t == "audio":
         pcm = base64.b64decode(msg.get("data", ""))
-        text = stt.transcribe(pcm, msg.get("rate", 16000))
-        return _respond(text, E, verses, ctx)
+        text = normalize.to_simplified(stt.transcribe(pcm, msg.get("rate", 16000)))
+        return [protocol.heard(text)] + _respond(text, E, verses, ctx)   # 回显识别文字
     return [protocol.error(f"unknown message type: {t}")]
