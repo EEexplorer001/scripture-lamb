@@ -1,4 +1,6 @@
 # 主动(自发)决策 + 行为选择 + 一次自发的仲裁执行(tick)。now/rng/gen/send 可注入 → 可测。
+# 三档:quiet(发呆) / gesture(只做动作不说话) / speak(说话+动作)。
+# 两个旋钮:activity 活跃度(越高越爱主动、越少发呆);allow_speech(关=永不主动说话,只做动作)。
 # 仲裁核心:主动只在"不忙 + 静默够久 + 冷却过"时才允许发生(那把"不覆盖被动"的锁)。
 import random as _random
 from dataclasses import dataclass
@@ -6,24 +8,36 @@ from dataclasses import dataclass
 
 @dataclass
 class SessionState:
-    # 会话的单一权威状态(被动路径写,主动路径只读判断)。
-    busy: bool = False           # 正在响应用户吗
-    last_activity: float = 0.0   # 上次用户活动时间
-    last_proactive: float = 0.0  # 上次主动行为时间(冷却用)
+    # 会话单一权威状态(被动路径写,主动路径只读判断)。
+    busy: bool = False
+    last_activity: float = 0.0
+    last_proactive: float = 0.0
 
-# 行为权重(参照 Reachy idle_policy 的 60% 发呆):quiet 占大比例,真宠物多数时候安静。
-_BEHAVIORS = (
-    ("quiet",    0.60),   # 什么都不发
-    ("check_in", 0.15),   # 轻声问候
-    ("recall",   0.15),   # 想起你说过的事
-    ("verse",    0.10),   # 应景经文
-)
-BEHAVIOR_NAMES = tuple(n for n, _ in _BEHAVIORS)
-_WEIGHTS = tuple(w for _, w in _BEHAVIORS)
+
+_QUIET = "quiet"
+_GESTURE = ("look_around", "nod_along", "perk_up")   # 只做动作、不说话
+_SPEAK = ("check_in", "recall", "verse")             # 说话 + 动作
+_TIER = {_QUIET: "quiet",
+         **{n: "gesture" for n in _GESTURE},
+         **{n: "speak" for n in _SPEAK}}
+# gesture 行为 -> (emotion, gesture) 语义(身体据此渲染一个小动作)
+_GESTURE_SEMANTIC = {
+    "look_around": ("curious", "look_up"),
+    "nod_along":   ("warm", "nod"),
+    "perk_up":     ("playful", "perk_up"),
+}
+BEHAVIOR_NAMES = (_QUIET,) + _GESTURE + _SPEAK
+
+
+def tier(behavior):
+    return _TIER.get(behavior, "quiet")
+
+
+def gesture_semantic(behavior):
+    return _GESTURE_SEMANTIC.get(behavior, ("curious", "look_up"))
 
 
 def should_act(now, last_activity, last_proactive, busy, threshold, cooldown):
-    # 硬保证:正在响应用户(busy)绝不主动;静默不够久不主动;距上次主动太近(冷却)不主动。
     if busy:
         return False
     if now - last_activity < threshold:
@@ -33,30 +47,54 @@ def should_act(now, last_activity, last_proactive, busy, threshold, cooldown):
     return True
 
 
-def choose(rng=None, avoid=None):
+def _weighted(activity, allow_speech):
+    activity = min(1.0, max(0.0, activity))
+    quiet_w = max(0.05, 0.85 - 0.8 * activity)          # 越活跃 → 越少发呆
+    act_w = 1.0 - quiet_w
+    speak_share = 0.3 if allow_speech else 0.0          # 说话本就比动作少;关了则为 0
+    gest_total = act_w * (1.0 - speak_share)
+    spk_total = act_w * speak_share
+    out = [(_QUIET, quiet_w)]
+    for n in _GESTURE:
+        out.append((n, gest_total / len(_GESTURE)))
+    if allow_speech:
+        for n in _SPEAK:
+            out.append((n, spk_total / len(_SPEAK)))
+    return out
+
+
+def choose(rng=None, *, activity=0.5, allow_speech=True, avoid=None):
     rng = rng or _random
-    pick = rng.choices(BEHAVIOR_NAMES, weights=_WEIGHTS, k=1)[0]
-    # 避免连续重复同一个"非安静"行为(quiet 可重复,安静本就常态)
-    if avoid and pick == avoid and pick != "quiet":
-        pick = rng.choices(BEHAVIOR_NAMES, weights=_WEIGHTS, k=1)[0]
+    cands = _weighted(activity, allow_speech)
+    names = [n for n, _ in cands]
+    weights = [w for _, w in cands]
+    pick = rng.choices(names, weights=weights, k=1)[0]
+    if avoid and pick == avoid and pick != _QUIET:
+        pick = rng.choices(names, weights=weights, k=1)[0]
     return pick
 
 
-async def tick(state, *, gen, send, clock, rng, threshold, cooldown, avoid=None):
-    """一次自发行为的完整仲裁 + 执行。返回本次实际发生的行为名(quiet/其一)或 None(没发)。
-    - gen(behavior) -> (async) 文本或 None:生成自发话术(quiet 不会走到这)。
-    - send(behavior, text) -> (async):真正下发。
-    保证:不忙/冷却/静默不足 → 不发;生成期间用户开口(state.busy 变真)→ 放弃发送(不覆盖被动)。
+async def tick(state, *, gen, send, clock, rng, threshold, cooldown,
+               activity=0.5, allow_speech=True, avoid=None):
+    """一次自发行为的完整仲裁 + 执行。返回本次行为名(quiet/其一)或 None(没发)。
+    - gen(behavior) -> (async) 文本或 None:仅 speak 档才调。
+    - send(behavior, tier, text) -> (async):tier=="gesture" 时 text=None(只动作)。
+    保证:不忙/冷却/静默不足 → 不发;生成期间用户开口(busy 变真)→ 弃发(不覆盖被动)。
     """
     now = clock()
     if not should_act(now, state.last_activity, state.last_proactive, state.busy, threshold, cooldown):
         return None
-    behavior = choose(rng, avoid=avoid)
+    behavior = choose(rng, activity=activity, allow_speech=allow_speech, avoid=avoid)
     state.last_proactive = now
-    if behavior == "quiet":
-        return "quiet"                       # 安静:什么都不发
-    text = await gen(behavior)
-    if text is None or state.busy:           # 生成期间用户开口 → 不发(被动优先)
+    t = tier(behavior)
+    if t == "quiet":
+        return "quiet"
+    text = None
+    if t == "speak":
+        text = await gen(behavior)
+        if text is None:
+            return None
+    if state.busy:                       # 生成/发送前用户开口 → 弃发(gesture 也让位)
         return None
-    await send(behavior, text)
+    await send(behavior, t, text)        # gesture 档 text=None
     return behavior
