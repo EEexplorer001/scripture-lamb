@@ -5,6 +5,7 @@ import websockets
 from . import protocol, orchestrator, proactive, initiative, vocabulary
 from .context import Context
 
+_MAX_MSG = 32 * 1024 * 1024   # 放宽消息上限:语音(base64 wav)可能超默认 1MB
 IDLE_THRESHOLD_S = float(os.environ.get("PROACTIVE_THRESHOLD_S", "180"))
 IDLE_COOLDOWN_S = float(os.environ.get("PROACTIVE_COOLDOWN_S", "180"))
 # 活跃度 0~1(越高越爱主动、越少发呆);主动说话开关(关=只主动做动作,绝不主动说话)。
@@ -85,7 +86,7 @@ async def serve(E, verses, host="0.0.0.0", port=8799, memory=None,
         IDLE_COOLDOWN_S if idle_cooldown is None else idle_cooldown,
         ACTIVITY if activity is None else activity,
         ALLOW_SPEECH if allow_speech is None else allow_speech)
-    async with websockets.serve(handler, host, port) as srv:
+    async with websockets.serve(handler, host, port, max_size=_MAX_MSG) as srv:
         yield srv
 
 
