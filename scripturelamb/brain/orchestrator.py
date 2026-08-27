@@ -22,16 +22,17 @@ def _answer_to_messages(text, E, verses, ctx):
     if ctx.memory:
         ctx.memory.remember_from(text, ans)       # 抽取用户事实入长期记忆
     tag = emotion.derive(mode, text, ans)         # 按用户这句话的内容选情绪
-    if tts.available():
-        audio = base64.b64encode(tts.synthesize(ans)).decode("ascii")
-    else:
-        audio = None
     refs = [h[0] for h in hits]
     g = gesture.decide(tag["emotion"])            # 独立策略:多数时候 none(不机械点头)
     return [
         protocol.action(tag["emotion"], g, tag["intensity"], tag["duration"]),
-        protocol.say(ans, audio, refs),
+        protocol.say(ans, tts_audio(ans), refs),
     ]
+
+
+def tts_audio(text):
+    # 合成语音(base64 wav);无 TTS 后端则 None。回复/问候/主动都用它,才有声。
+    return base64.b64encode(tts.synthesize(text)).decode("ascii") if tts.available() else None
 
 
 def _respond(text, E, verses, ctx):
@@ -49,7 +50,7 @@ def _greeting_messages(ctx):
     text = initiative.greeting(ctx.memory.recent(), _world_ctx())
     return [protocol.state("thinking"),
             protocol.action("warm", g, i, d, origin="proactive"),
-            protocol.say(text, None, [], origin="proactive"),
+            protocol.say(text, tts_audio(text), [], origin="proactive"),
             protocol.state("idle")]
 
 

@@ -36,10 +36,11 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                 emo, ges = proactive.gesture_semantic(behavior)
                 _, i, d = vocabulary.style(emo)
                 await send_msgs([protocol.action(emo, ges, i, d, origin="proactive")])
-            else:                                    # 说话 + 动作
+            else:                                    # 说话 + 动作(合成语音才有声)
+                audio = await asyncio.to_thread(orchestrator.tts_audio, text)
                 g, i, d = vocabulary.style("warm")
                 await send_msgs([protocol.action("warm", g, i, d, origin="proactive"),
-                                 protocol.say(text, None, [], origin="proactive")])
+                                 protocol.say(text, audio, [], origin="proactive")])
 
         async def idle_loop():
             avoid = None
