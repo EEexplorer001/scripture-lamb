@@ -68,7 +68,7 @@
 | **B1 渲染** | 语义名→具体轨迹角度(逆运动学);**倾听专注反射本地渲染**(不等大脑) | ⬜ M6(用 Reachy 复用其库,或自建/Marionette 录) |
 | **B2 活气** | idle 呼吸+抖动+噪声+宏观 fidget | ⬜ M6(**防死板的关键,住这里,不在大脑**) |
 | **B3 行为机** | 状态机 idle/listening/thinking/speaking/reacting;**本地驱动 idle→listening→(上行)转移**;经 BrainClient 接缝路由到远程/降级脑 | 🟡 感知层里建 |
-| **B-cog 降级认知** | 连不上主脑时的**本地初级交流**:①经文直查(parse_refs + 缓存索引,无需 7B)②模板问候/安慰/回执 ③优雅兜底("我先陪着你")。**BrainClient**:`RemoteBrain`(WiFi)/`LocalReflexBrain`(本地),连接监控自动 failover。可选身体侧 tiny LLM(qwen2.5:0.5b)留后续。 | ⬜ 降级脑里程碑 |
+| **B-cog 降级认知** | 连不上主脑时的**本地初级交流**:①经文直查(parse_refs + 缓存索引,无需 7B)②模板问候/安慰/回执 ③优雅兜底("我先陪着你")。**BrainClient**:`RemoteBrain`(WiFi)/`LocalReflexBrain`(本地),连接监控自动 failover。可选身体侧 tiny LLM(qwen2.5:0.5b)留后续。 | ✅ `body/reflex_brain`+`body/brain_client`(Failover+LocalBrainAdapter);离线 demo 验过(念经文/问候/兜底/本地出声)。共享 `scripture/core` 抽出。Pi 侧本地 TTS(espeak/piper)留后续 |
 
 ## 4. 契约(唯一接缝)
 
@@ -79,7 +79,7 @@
   ⚠️ 客户端必须消费 `hello` 应答(已修的错位坑)。
 - **表达契约 `vocabulary.py`**:EMOTIONS/GESTURES + `mode→(emotion,gesture,intensity,duration)`,纯数据零角度。
   - 增语义项 **`attentive` 情绪 + `lean_in` 倾听手势** —— 身体据此本地渲染倾听专注反射。
-- **共享经文核心 `scripturelamb/scripture/`**(接缝):parse_refs + 索引 + 经文载入的**纯核心**,大脑(带 7B 的 L4)与身体(B-cog 降级直查)**共用一份**,不重复代码。
+- **共享经文核心 `scripturelamb/scripture/core.py`**(接缝,✅ 已建):parse_refs + 引用直查 + 经文载入的**纯核心**(不依赖 Ollama/numpy),大脑(L4,`index` 再导出)与身体(B-cog 降级直查)**共用一份**,不重复代码。
 - **活气责任**:身体端**必须**实现 idle 呼吸/抖动/噪声/宏观 fidget(写入契约作为交付项)。
 
 ## 5. 数据流

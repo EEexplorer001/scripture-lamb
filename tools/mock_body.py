@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# 模拟身体:免提续听(VAD 自动断句,不用按键)+ 半双工 + 起始本地反射;并发接收下行。
-# 麦克风/播放/VAD 都走 scripturelamb.body(将来 Pi 身体复用同一套,只换音频后端)。
+# 模拟身体:免提续听(P3)+ 主脑失联自动降级本地脑(P4)。
+# 连着主脑 → 全功能(7B/记忆/世界感知,走 WebSocket);连不上 → 本地陪伴(经文直查/模板/兜底 + 本地 say)。
 import asyncio, base64, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根入 path
@@ -8,9 +8,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import websockets
 from scripturelamb.body import audio
 from scripturelamb.body.listen import HalfDuplex, listen_loop
+from scripturelamb.body.reflex_brain import LocalReflexBrain
+from scripturelamb.body.brain_client import Failover, LocalBrainAdapter
+from scripturelamb.scripture import load_bible
+from scripturelamb.brain import stt, tts
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
 MAX = 32 * 1024 * 1024
+RETRY_S = 3.0
 
 
 def _show(o):
@@ -26,67 +31,115 @@ def _show(o):
         if o.get("refs"):
             print("   参考:", ", ".join(o["refs"]))
     elif t == "heard":
-        print(f"你(语音):{o['text']}")             # 识别到的语音文字
-    elif t == "state" and o.get("phase") == "listening":
-        pass                                          # 起始本地反射已在 on_start 打印
+        print(f"你(语音):{o['text']}")
     elif t == "error":
         print(f"⚠️ 出错:{o['message']}")
 
 
+def _local_say(text):
+    # 降级出声:直接走本机 say(离线可用,不碰 edge 的网络)
+    try:
+        return tts._say(text)
+    except Exception:
+        return None
+
+
 async def main():
-    async with websockets.connect(URL, max_size=MAX) as ws:
-        await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker", "mic"]}))
-        hd = HalfDuplex()
-        send_lock = asyncio.Lock()
+    verses = load_bible()
+    reflex = LocalReflexBrain(verses)
+    hd = HalfDuplex()
+    failover = Failover(on_switch=lambda up: print(
+        "\n🔗 主脑已恢复,全功能回来了。" if up
+        else "\n🔌 连不上主脑,进入本地陪伴模式(念经文 / 问候 / 优雅兜底)。"))
+    st = {"ws": None, "running": True}
 
-        async def send(o):
-            async with send_lock:
-                await ws.send(json.dumps(o))
-
-        async def receiver():
-            try:
-                async for raw in ws:
-                    o = json.loads(raw)
-                    _show(o)
-                    if o.get("type") == "say" and o.get("audio"):
-                        hd.mute()                     # 半双工:说话时静音麦克风,防自听
-                        try:
-                            await audio.play(base64.b64decode(o["audio"]))
-                        finally:
-                            hd.unmute()
-            except (websockets.ConnectionClosed, asyncio.CancelledError):
-                pass
-
-        async def listener():
-            if not audio.available():
-                print("(sox 不可用 → 免提关闭,请打字。装 sox 后可语音。)")
-                return
-
-            async def send_listening():
-                await send({"type": "listening"})
-
-            async def send_audio(wav):
-                await send({"type": "audio", "format": "wav", "rate": audio.RATE,
-                            "data": base64.b64encode(wav).decode("ascii")})
-
-            await listen_loop(record=audio.record_utterance,
-                              send_listening=send_listening, send_audio=send_audio,
-                              halfduplex=hd, on_start=lambda: print("\n👂 在听…", flush=True))
-
-        recv_task = asyncio.create_task(receiver())
-        listen_task = asyncio.create_task(listener())
-        print("已连大脑。直接说话即可(免提,自动断句);也能打字。:q 退出。")
-        loop = asyncio.get_event_loop()
+    async def play_muted(audio_bytes):
+        hd.mute()                                   # 半双工:说话时静音麦克风
         try:
-            while True:
-                q = await loop.run_in_executor(None, input, "\n你(说话或打字):")
-                if q.strip() in (":q", "quit", "exit"):
-                    break
-                if q.strip():
-                    await send({"type": "user_text", "text": q.strip()})
+            await audio.play(audio_bytes)
         finally:
-            recv_task.cancel()
-            listen_task.cancel()
+            hd.unmute()
+
+    def emit(role, text, refs):
+        if role == "heard":
+            print(f"你(语音):{text}")
+        elif role == "local":
+            print(f"🐑(本地陪伴) {text}")
+            if refs:
+                print("   参考:", ", ".join(refs))
+
+    adapter = LocalBrainAdapter(
+        reflex,
+        transcribe=(stt.transcribe if stt.available() else None),
+        synthesize=(_local_say if tts._say_available() else None),
+        play=play_muted, emit=emit)
+
+    async def on_text(text):
+        ws = st["ws"]
+        if ws and failover.online:
+            await ws.send(json.dumps({"type": "user_text", "text": text}))
+        else:
+            await adapter.on_text(text)
+
+    async def on_audio(wav):
+        ws = st["ws"]
+        if ws and failover.online:
+            await ws.send(json.dumps({"type": "audio", "format": "wav", "rate": audio.RATE,
+                                      "data": base64.b64encode(wav).decode("ascii")}))
+        else:
+            await adapter.on_audio(wav)
+
+    async def on_listening():
+        ws = st["ws"]
+        if ws and failover.online:
+            await ws.send(json.dumps({"type": "listening"}))
+        # 本地模式:倾听反射已由 on_start 本地打印,不用发信号
+
+    async def connector():
+        # 维护与主脑的连接:连上则收下行并播音;断开则降级并退避重连。
+        while st["running"]:
+            try:
+                async with websockets.connect(URL, max_size=MAX) as ws:
+                    await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker", "mic"]}))
+                    st["ws"] = ws
+                    failover.mark_up()
+                    async for raw in ws:
+                        o = json.loads(raw)
+                        _show(o)
+                        if o.get("type") == "say" and o.get("audio"):
+                            await play_muted(base64.b64decode(o["audio"]))
+            except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,
+                    ConnectionError, asyncio.CancelledError):
+                pass
+            st["ws"] = None
+            failover.mark_down()
+            if not st["running"]:
+                break
+            await asyncio.sleep(RETRY_S)             # 退避后重连
+
+    async def listener():
+        if not audio.available():
+            print("(sox 不可用 → 免提关闭,请打字。)")
+            return
+        await listen_loop(record=audio.record_utterance,
+                          send_listening=on_listening, send_audio=on_audio, halfduplex=hd,
+                          on_start=lambda: print("\n👂 在听…", flush=True))
+
+    conn_task = asyncio.create_task(connector())
+    listen_task = asyncio.create_task(listener())
+    print("已启动。直接说话(免提)或打字;连不上主脑会自动本地陪伴。:q 退出。")
+    loop = asyncio.get_event_loop()
+    try:
+        while True:
+            q = await loop.run_in_executor(None, input, "\n你(说话或打字):")
+            if q.strip() in (":q", "quit", "exit"):
+                break
+            if q.strip():
+                await on_text(q.strip())
+    finally:
+        st["running"] = False
+        conn_task.cancel()
+        listen_task.cancel()
 
 
 if __name__ == "__main__":
