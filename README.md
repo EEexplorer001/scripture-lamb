@@ -48,12 +48,13 @@ python3 -m venv .venv && ./.venv/bin/pip install numpy
 ```bash
 # 终端 A:起大脑
 CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
-# 终端 B:模拟身体(命令行)
+# 终端 B:模拟身体(命令行)—— 免提续听:直接说话即可,VAD 自动断句,也能打字
 ./.venv/bin/python tools/mock_body.py
 ```
-STT/TTS 可选:装好 whisper.cpp / piper 二进制并设 `WHISPER_BIN/WHISPER_MODEL`、
-`PIPER_BIN/PIPER_MODEL` 后自动启用语音。协议消息集见
-`docs/superpowers/specs/2026-08-25-brain-app-design.md`(身体端对接的"合同")。
+**语音**:身体端(`scripturelamb/body/`)用 `sox` 免提采集 + VAD 自动断句(替代死板 5 秒)+ 半双工
+(它说话时静音麦克风防自听);大脑侧 STT 走 whisper.cpp、TTS 默认 edge 神经嗓音(离线自动回退本地 `say`)。
+装好 `sox` / `whisper-cli`(+ 模型 `data/models/ggml-small.bin`)即启用。协议(含 `listening` 信号)见
+`docs/superpowers/specs/2026-08-28-perception-listening-design.md`。
 
 ### 旋钮(环境变量)
 - `MEMORY_MAX_TURNS`(短期记忆轮数,默认 12)、`OLLAMA_NUM_CTX`(上下文 token,默认 8192)
@@ -61,6 +62,8 @@ STT/TTS 可选:装好 whisper.cpp / piper 二进制并设 `WHISPER_BIN/WHISPER_M
 - `PROACTIVE_SPEECH`(默认 1;设 `0`=**只主动做动作、绝不主动说话**)
 - `PROACTIVE_THRESHOLD_S`(静默多久才考虑主动,默认 180)
 - `WORLD_SENSE`(默认 0/纯本地;设 `1`+`WORLD_LAT`/`WORLD_LON` 拉真实天气)
+- `TTS_BACKEND`(默认 `edge` 神经嗓音,离线回退 `say`;可设 `say`/`piper`)、`EDGE_VOICE`(默认 `zh-CN-XiaoxiaoNeural`)
+- `VAD_START`(免提起录灵敏度,默认 `2%`;吵就调高如 `4%`)、`VAD_STOP_S`(停多久算说完,默认 `1.0`)、`LISTEN_MAX_S`(单段话上限/看门狗,默认 15)
 - 消息带 `origin`:`proactive`(主动)/ `reply`(回复),身体端可据此区分。
 
 ## 测试

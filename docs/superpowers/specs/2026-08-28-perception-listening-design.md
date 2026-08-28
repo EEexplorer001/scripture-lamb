@@ -53,7 +53,7 @@ is_suppressed(state, now) = state.busy
   - 连续 VAD:起始(轮询临时文件增长,~100-300ms)→ 触发 `on_speech_start`(发 `listening` + 本地反射);断句 → `on_utterance(wav)`(发 `audio`)。
   - 半双工:放 say.audio 期间 `muted=True`,VAD 循环暂停;播完解静音。**纯状态机**(mute/unmute 转移)抽出单测。
   - 精确帧级 VAD(webrtcvad/silero)留 Pi 升级,接口已抽象,换实现不动协议。
-- `tools/mock_body.py`:瘦成 `body` 包 + WebSocket 的壳;连续 VAD 免提 + 半双工 + 起始本地反射(先打印 `👂在听`,声音属"声音身份"里程碑);保留 `/v` 手动与打字。
+- `tools/mock_body.py`:瘦成 `body` 包 + WebSocket 的壳;连续 VAD 免提 + 半双工 + 起始本地反射(先打印 `👂在听`,声音属"声音身份"里程碑);保留打字。**去掉 `/v` 手动录音**——免提已取代它,且双 `sox -d` 会抢麦克风设备。
 
 ## 不做(YAGNI,划清)
 
