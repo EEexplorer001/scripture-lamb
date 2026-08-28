@@ -25,6 +25,15 @@ def chat(messages, model=None):
     return resp["message"]["content"]
 
 
+def chat_full(messages, tools=None, model=None):
+    # 返回完整 message dict(含 content 与 tool_calls),供工具调用环用。tools=None 时不带 tools 字段。
+    payload = {"model": model or CHAT_MODEL, "stream": False, "messages": messages,
+               "options": {"num_ctx": NUM_CTX}}
+    if tools:
+        payload["tools"] = tools
+    return post("/api/chat", payload)["message"]
+
+
 def embed(texts):
     out = post("/api/embed", {"model": EMBED_MODEL, "input": texts})
     return np.array(out["embeddings"], dtype="float32")

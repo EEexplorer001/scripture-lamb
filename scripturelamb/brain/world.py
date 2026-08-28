@@ -1,6 +1,15 @@
-# 真实世界感知(天气)。开关 WORLD_SENSE,默认【关】(纯本地,不联网、不用第三方 API)。
-# 只有显式打开,才拉真实天气注入上下文;关着时返回 None → 接地纪律确保不瞎编天气。
-import json, os, urllib.request
+# 真实世界感知。开关 WORLD_SENSE,默认【关】(纯本地,不联网)。
+# 天气:注入上下文的环境信息(now_weather)。搜索:LLM 工具调用「查任何事」(web_search)。
+# 大脑本体仍本地,只这两步的数据抓取联网(opt-in)。关着时不碰网络、接地纪律确保不瞎编。
+import html as _html, json, os, re, urllib.parse, urllib.request
+
+SEARCH_BACKEND = os.environ.get("SEARCH_BACKEND", "bing")   # bing(默认,本机可达)/ ddg / none
+# ⚠️实测:cn.bing.com + 简陋 header 会触发反爬,回退成"字典"垃圾结果;
+# 必须用 www.bing.com + 类浏览器完整 header(Chrome UA + Accept-Language + Cookie)才拿到真结果。
+_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+_HEADERS = {"User-Agent": _UA, "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", "Cookie": "SRCHHPGUSR=SRCHLANG=zh-Hans"}
 
 _WCODE = {
     0: "晴", 1: "多云", 2: "多云", 3: "阴", 45: "雾", 48: "雾",
@@ -39,3 +48,77 @@ def now_weather(fetch=None):
         return fetch()
     except Exception:
         return None
+
+
+# ---- 上网搜索(LLM 工具调用「查任何事」)----
+
+def tools_enabled():
+    return enabled()                                   # 与天气同一个 WORLD_SENSE 开关
+
+
+# Bing 对某些中文词(如"标普500"里的"标")会劫持成"字典/单字"结果 → 过滤掉最明显的字典垃圾。
+_JUNK_TITLE = ("汉典", "汉语国学", "的拼音", "字的意思", "笔顺", "部首", "组词", "的解释", "字的意思")
+
+
+def _parse_bing(raw, k=4):
+    # 纯函数:Bing 搜索结果 HTML → [(标题, 片段)]。抽出可单测,不联网。过滤字典劫持垃圾。
+    def strip(s):
+        return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
+    out = []
+    for b in re.split(r'<li class="b_algo"', raw)[1:]:
+        t = re.search(r"<h2[^>]*>(.*?)</h2>", b, re.S)
+        if not (t and strip(t.group(1))):
+            continue
+        title = strip(t.group(1))
+        if any(j in title for j in _JUNK_TITLE):
+            continue                                    # 丢弃字典劫持结果
+        c = (re.search(r'<div class="b_caption[^"]*"[^>]*>(.*?)</div>\s*</div>', b, re.S)
+             or re.search(r'b_caption[^>]*>(.*?)</li>', b + "</li>", re.S))
+        out.append((title, strip(c.group(1))[:200] if c else ""))
+        if len(out) >= k:
+            break
+    return out
+
+
+def _bing(query, k=4):
+    # www.bing.com 直连(绕本地代理:实测 Bing 直连可达、DDG 走代理也不通)。
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers=_HEADERS)
+    raw = opener.open(req, timeout=15).read().decode("utf-8", "ignore")
+    return _parse_bing(raw, k)
+
+
+def web_search(query, k=4, backend=None):
+    # 上网搜索 → 给模型读的文本片段串。失败/无结果 → 老实说没查到(绝不编)。可插拔后端。
+    backend = backend or os.environ.get("SEARCH_BACKEND", SEARCH_BACKEND)
+    try:
+        results = _bing(query, k) if backend == "bing" else []
+    except Exception:
+        results = []
+    if not results:
+        return f"(没有查到关于「{query}」的结果)"
+    return "\n".join(f"- {t}:{s}" if s else f"- {t}" for t, s in results)
+
+
+# 给 LLM 的工具声明(Ollama /api/chat tools 格式)
+WEB_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "web_search",
+        "description": "上网搜索任何实时/外部信息(天气、股指、新闻、事实等)。"
+                       "需要最新数据、或你不确定、或用户问外部世界时,调用它。",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "搜索关键词"}},
+            "required": ["query"],
+        },
+    },
+}
+
+
+def run_tool(name, args):
+    # 分发工具调用(目前只 web_search)。
+    if name == "web_search":
+        return web_search((args or {}).get("query", ""))
+    return f"(未知工具 {name})"
