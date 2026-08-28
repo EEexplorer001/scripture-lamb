@@ -56,6 +56,9 @@ CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
 装好 `sox` / `whisper-cli`(+ 模型 `data/models/ggml-small.bin`)即启用。协议(含 `listening` 信号)见
 `docs/superpowers/specs/2026-08-28-perception-listening-design.md`。
 
+**声音身份**:小羊有自己的嗓子 —— 说话声升调(`VOICE_PITCH`)+ 程序合成的可爱非语言小声音
+(`body/sound.py`,挂到主动动作/idle),是同一个小生物。听一听:`./.venv/bin/python scripts/play_sounds.py`。
+
 **离线不失能(降级本地脑)**:连不上大脑(主脑关/WiFi 断)时,身体自动进本地陪伴模式——
 经文直查(`念约翰3:16` 无需模型)、问候/安慰模板、优雅兜底,并本地 `say` 出声;主脑恢复自动切回。
 见 `docs/superpowers/specs/2026-08-28-degraded-local-brain-design.md`。
@@ -67,6 +70,7 @@ CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
 - `PROACTIVE_THRESHOLD_S`(静默多久才考虑主动,默认 180)
 - `WORLD_SENSE`(默认 0/纯本地;设 `1`+`WORLD_LAT`/`WORLD_LON` 拉真实天气)
 - `TTS_BACKEND`(默认 `edge` 神经嗓音,离线回退 `say`;可设 `say`/`piper`)、`EDGE_VOICE`(默认 `zh-CN-XiaoxiaoNeural`)
+- `VOICE_PITCH`(说话升调 cents,默认 `320` 让嗓音可爱、与合成小声音同一小生物;`0`=原声。需 sox)、`IDLE_SOUND`(默认 0;设 `1`=idle 偶发它自己的小 noise)
 - `VAD_START`(免提起录灵敏度,默认 `2%`;吵就调高如 `4%`)、`VAD_STOP_S`(停多久算说完,默认 `1.0`)、`LISTEN_MAX_S`(单段话上限/看门狗,默认 15)
 - 消息带 `origin`:`proactive`(主动)/ `reply`(回复),身体端可据此区分。
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # 模拟身体:免提续听(P3)+ 主脑失联自动降级本地脑(P4)。
 # 连着主脑 → 全功能(7B/记忆/世界感知,走 WebSocket);连不上 → 本地陪伴(经文直查/模板/兜底 + 本地 say)。
-import asyncio, base64, json, os, sys
+import asyncio, base64, json, os, random, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根入 path
 
 import websockets
-from scripturelamb.body import audio
+from scripturelamb.body import audio, sound
 from scripturelamb.body.listen import HalfDuplex, listen_loop
 from scripturelamb.body.reflex_brain import LocalReflexBrain
 from scripturelamb.body.brain_client import Failover, LocalBrainAdapter
@@ -16,6 +16,8 @@ from scripturelamb.brain import stt, tts
 URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
 MAX = 32 * 1024 * 1024
 RETRY_S = 3.0
+# idle 偶发小 noise(小羊自己的嗓音活气)。默认关(非人人受得了,同主动说话旋钮);开=IDLE_SOUND=1。
+IDLE_SOUND = os.environ.get("IDLE_SOUND", "0").lower() in ("1", "true", "on", "yes")
 
 
 def _show(o):
@@ -106,6 +108,9 @@ async def main():
                     async for raw in ws:
                         o = json.loads(raw)
                         _show(o)
+                        # 主动动作 → 出一声它自己的小声音(回复不 blip,升调说话已是它的声,避免机械)
+                        if o.get("type") == "action" and o.get("origin") == "proactive":
+                            await play_muted(sound.synth(o.get("emotion", "curious")))
                         if o.get("type") == "say" and o.get("audio"):
                             await play_muted(base64.b64decode(o["audio"]))
             except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,
@@ -117,16 +122,29 @@ async def main():
                 break
             await asyncio.sleep(RETRY_S)             # 退避后重连
 
+    async def record(on_start=None):
+        # 采集时带 abort:一旦半双工静音(机器人在说/在响)→ 立即停采,防自听
+        return await audio.record_utterance(on_start=on_start, abort=lambda: hd.muted)
+
     async def listener():
         if not audio.available():
             print("(sox 不可用 → 免提关闭,请打字。)")
             return
-        await listen_loop(record=audio.record_utterance,
-                          send_listening=on_listening, send_audio=on_audio, halfduplex=hd,
-                          on_start=lambda: print("\n👂 在听…", flush=True))
+        await listen_loop(record=record, send_listening=on_listening, send_audio=on_audio,
+                          halfduplex=hd, on_start=lambda: print("\n👂 在听…", flush=True))
+
+    async def idle_noise():
+        # idle 偶发它自己的小 noise(活气)。半双工内播,不自扰。IDLE_SOUND 关则不跑。
+        if not IDLE_SOUND:
+            return
+        while st["running"]:
+            await asyncio.sleep(random.uniform(45, 90))
+            if not hd.muted:
+                await play_muted(sound.synth("idle"))
 
     conn_task = asyncio.create_task(connector())
     listen_task = asyncio.create_task(listener())
+    idle_task = asyncio.create_task(idle_noise())
     print("已启动。直接说话(免提)或打字;连不上主脑会自动本地陪伴。:q 退出。")
     loop = asyncio.get_event_loop()
     try:
@@ -140,6 +158,7 @@ async def main():
         st["running"] = False
         conn_task.cancel()
         listen_task.cancel()
+        idle_task.cancel()
 
 
 if __name__ == "__main__":
