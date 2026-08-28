@@ -51,6 +51,22 @@ def test_voice_command_produces_sound_and_gesture_downlinks(monkeypatch, sample_
     assert cmd_act and cmd_act[0]["gesture"] == "nod"
 
 
+def test_iter_inbound_streams_sequence(monkeypatch, sample_verses):
+    # 流式:thinking → say_delta* → action → say_done → idle;增量拼回全文
+    _no_tts(monkeypatch)
+    monkeypatch.setattr(app, "answer_stream",
+                        lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None:
+                        ("life", [], iter(["神", "爱世人"])))
+    outs = list(orchestrator.iter_inbound({"type": "user_text", "text": "hi"}, None, sample_verses, _ctx()))
+    types = [o["type"] for o in outs]
+    assert types[0] == "state" and outs[0]["phase"] == "thinking"
+    assert types[-1] == "state" and outs[-1]["phase"] == "idle"
+    assert [o["text"] for o in outs if o["type"] == "say_delta"] == ["神", "爱世人"]
+    done = [o for o in outs if o["type"] == "say_done"][0]
+    assert done["text"] == "神爱世人" and done["audio"] is None   # tts 不可用 → audio None
+    assert "action" in types
+
+
 def test_touch_is_ignored(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     assert orchestrator.handle_inbound({"type": "touch", "spot": "head"}, None, sample_verses, _ctx()) == []

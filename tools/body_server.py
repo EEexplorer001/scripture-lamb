@@ -111,16 +111,17 @@ async def main():
                     failover.mark_up()
                     async for raw in ws:
                         o = json.loads(raw)
-                        # 转浏览器显示:say 去掉 audio(浏览器不放音,Python 放;避免大帧超 WS 上限)
-                        disp = {k: v for k, v in o.items() if k != "audio"} if o.get("type") == "say" else o
+                        typ = o.get("type")
+                        # 转浏览器显示:say/say_done 去掉 audio(浏览器不放音,Python 放;避免大帧超 WS 上限)
+                        disp = {k: v for k, v in o.items() if k != "audio"} if typ in ("say", "say_done") else o
                         await to_browser(disp)
-                        if o.get("type") == "action" and o.get("origin") == "proactive":
+                        if typ == "action" and o.get("origin") == "proactive":
                             await to_browser({"type": "body", "event": "sound",
                                               "emotion": o.get("emotion", "curious")})
                             await play_muted(sound.synth(o.get("emotion", "curious")))
-                        if o.get("type") == "sound":                # 语音指令触发的小声音
+                        if typ == "sound":                         # 语音指令触发的小声音
                             await play_muted(sound.synth(o.get("name", "calm")))
-                        if o.get("type") == "say" and o.get("audio"):
+                        if typ in ("say", "say_done") and o.get("audio"):
                             await play_muted(base64.b64decode(o["audio"]))
             except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,
                     ConnectionError, asyncio.CancelledError):

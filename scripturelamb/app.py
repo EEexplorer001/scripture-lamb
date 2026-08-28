@@ -1,6 +1,6 @@
 # answer 编排(路由 → 四处理器)+ 交互式 REPL
 import urllib.error
-from .client import chat, chat_full
+from .client import chat, chat_full, chat_stream
 from . import router, index, prompts
 from .brain import world, commands as commands_mod
 
@@ -93,6 +93,32 @@ def answer(query, E, verses, history=None, memories=None, time_ctx=None, command
                                   prompts.build_life_prompt(query, sem_hits), memories, time_ctx),
                             commands=commands)
     return text, "life", []
+
+
+def answer_stream(query, E, verses, history=None, memories=None, time_ctx=None, commands=None):
+    # 流式版:路由/检索(同步)→ 返回 (mode, hits, token_gen)。token_gen 逐段 yield 文本增量。
+    # 工具路径(world_sense/voice_commands 开)不流式,token_gen 一次性给整段。
+    if router.crisis_gate(query):
+        return "crisis", [], iter([prompts.build_crisis_response()])
+    mode = router.classify(query)
+    if mode == "faith":
+        ref_hits = index.lookup_refs(query, verses)
+        sem_hits = index.retrieve(query, E, verses)
+        hits = index.merge_hits(ref_hits, sem_hits)
+        msgs = _msgs(prompts.FAITH_SYSTEM, history, prompts.build_faith_prompt(query, hits),
+                     memories, time_ctx)
+    elif mode == "professional":
+        hits = []
+        msgs = _msgs(prompts.PROFESSIONAL_SYSTEM, history,
+                     prompts.build_professional_prompt(query), memories, time_ctx)
+    else:
+        mode, hits = "life", []
+        sem_hits = index.retrieve(query, E, verses, k=3)
+        msgs = _msgs(prompts.LIFE_SYSTEM, history, prompts.build_life_prompt(query, sem_hits),
+                     memories, time_ctx)
+    if world.tools_enabled() or commands_mod.enabled():
+        return mode, hits, iter([_chat_with_tools(msgs, commands=commands)])   # 工具路径:整段
+    return mode, hits, chat_stream(msgs)
 
 
 _TAG = {"crisis": "🆘", "faith": "📖", "life": "🌿", "professional": "⚖️"}

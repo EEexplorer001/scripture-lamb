@@ -59,6 +59,28 @@ def test_chat_full_passes_tools_and_num_ctx(monkeypatch):
     assert sent["p"]["options"]["num_ctx"] == client.NUM_CTX
 
 
+def test_parse_stream_line():
+    assert client._parse_stream_line('{"message":{"content":"hi"},"done":false}') == ("hi", False)
+    assert client._parse_stream_line('{"message":{"content":""},"done":true}') == ("", True)
+    assert client._parse_stream_line("") == (None, False)
+    assert client._parse_stream_line("garbage") == (None, False)
+
+
+def test_chat_stream_yields_deltas(monkeypatch):
+    lines = ['{"message":{"content":"神"},"done":false}\n'.encode("utf-8"),
+             '{"message":{"content":"爱"},"done":false}\n'.encode("utf-8"),
+             '{"message":{"content":""},"done":true}\n'.encode("utf-8")]
+
+    class FakeResp:
+        def __enter__(self):
+            return iter(lines)
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(client.urllib.request, "urlopen", lambda req, timeout=0: FakeResp())
+    assert list(client.chat_stream([{"role": "user", "content": "x"}])) == ["神", "爱"]
+
+
 def test_chat_full_omits_tools_when_none(monkeypatch):
     sent = {}
 

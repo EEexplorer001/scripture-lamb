@@ -52,7 +52,8 @@ async def _turn(ws, text, timeout=120):
 
 
 def _last_say(outs):
-    says = [o for o in outs if o.get("type") == "say"]
+    # 流式回复收尾是 say_done(带全文+音频+refs);主动/问候仍是 say
+    says = [o for o in outs if o.get("type") in ("say_done", "say")]
     return says[-1] if says else None
 
 

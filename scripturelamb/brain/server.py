@@ -1,6 +1,6 @@
 # WebSocket 服务:被动(用户)路径 + 主动(自发)后台循环,由 SessionState 仲裁。
 # 保证:主动绝不覆盖/阻塞被动——被动置 busy、主动只在 not busy 时发;发送走同一把锁避免交错。
-import asyncio, contextlib, json, os, random, time
+import asyncio, contextlib, json, os, random, threading, time
 import websockets
 from . import protocol, orchestrator, proactive, initiative, vocabulary, world, commands
 from .context import Context
@@ -27,6 +27,26 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
             async with send_lock:
                 for o in msgs:
                     await ws.send(json.dumps(o, ensure_ascii=False))
+
+        async def _stream_and_send(msg):
+            # 流式:阻塞生成器在线程跑,call_soon_threadsafe 推 asyncio.Queue,主循环读并逐条下发。
+            q = asyncio.Queue()
+            loop = asyncio.get_running_loop()
+
+            def worker():
+                try:
+                    for m in orchestrator.iter_inbound(msg, E, verses, ctx):
+                        loop.call_soon_threadsafe(q.put_nowait, m)
+                except Exception as e:
+                    loop.call_soon_threadsafe(q.put_nowait, protocol.error(str(e)))
+                    loop.call_soon_threadsafe(q.put_nowait, protocol.state("idle"))
+                loop.call_soon_threadsafe(q.put_nowait, None)   # 结束哨兵
+            threading.Thread(target=worker, daemon=True).start()
+            while True:
+                m = await q.get()
+                if m is None:
+                    break
+                await send_msgs([m])
 
         # ---- 主动(自发)后台循环 ----
         async def gen(behavior):
@@ -91,10 +111,13 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                     continue
                 state.busy = True                    # 抢占:一置 busy,主动就发不出去了
                 try:
-                    outs = await asyncio.to_thread(orchestrator.handle_inbound, msg, E, verses, ctx)
+                    if msg.get("type") in ("user_text", "audio"):
+                        await _stream_and_send(msg)  # 流式:逐段增量下发(感知延迟↓)
+                    else:
+                        await send_msgs(await asyncio.to_thread(
+                            orchestrator.handle_inbound, msg, E, verses, ctx))
                 except Exception as e:
-                    outs = [protocol.error(str(e)), protocol.state("idle")]
-                await send_msgs(outs)
+                    await send_msgs([protocol.error(str(e)), protocol.state("idle")])
                 state.last_activity = time.monotonic()
                 if msg.get("type") == "audio":       # 整段话已消费 → 退出倾听
                     state.listening = False

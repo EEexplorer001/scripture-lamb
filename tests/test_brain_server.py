@@ -4,36 +4,47 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def test_server_roundtrip_user_text(monkeypatch, sample_verses):
+def _stream_answer(*chunks, mode="faith", hits=None):
+    hits = hits or []
+    return lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: (mode, hits, iter(chunks))
+
+
+def test_server_roundtrip_user_text_streaming(monkeypatch, sample_verses):
+    # user_text 走流式:thinking → say_delta* → action → say_done → idle
     import websockets
     from scripturelamb.brain import server, tts as _tts
     from scripturelamb import app
     monkeypatch.setattr(_tts, "available", lambda: False)
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer_stream", _stream_answer("神", "爱世人"))
 
     async def scenario():
         async with server.serve(None, sample_verses, host="127.0.0.1", port=8799):
             async with websockets.connect("ws://127.0.0.1:8799") as ws:
                 await ws.send(json.dumps({"type": "user_text", "text": "约3:16"}))
                 got = []
-                for _ in range(4):
-                    got.append(json.loads(await asyncio.wait_for(ws.recv(), 10)))
-                return got
+                while True:
+                    o = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    got.append(o)
+                    if o.get("type") == "state" and o.get("phase") == "idle":
+                        return got
 
     outs = asyncio.run(scenario())
-    assert [o["type"] for o in outs] == ["state", "action", "say", "state"]
-    assert outs[2]["text"] == "神爱世人"
+    types = [o["type"] for o in outs]
+    assert types[0] == "state" and outs[0]["phase"] == "thinking"
+    assert types[-1] == "state" and outs[-1]["phase"] == "idle"
+    assert "".join(o["text"] for o in outs if o["type"] == "say_delta") == "神爱世人"   # 增量拼回全文
+    done = [o for o in outs if o["type"] == "say_done"][0]
+    assert done["text"] == "神爱世人"
+    assert "action" in types
 
 
-def test_hello_then_user_text_full_message_order(monkeypatch, sample_verses):
-    # 复刻真实客户端顺序:先 hello 再 user_text。
-    # hello 会先回一个 state(idle) —— 客户端【必须消费它】,否则会和后续问题的消息
-    # 错位一格(曾导致"第一个问题永远卡住")。本测试锁定完整下行顺序。
+def test_hello_then_user_text_order_streaming(monkeypatch, sample_verses):
+    # hello 先回 state(idle)(客户端必须消费,否则错位);随后 user_text 的流式序列
     import websockets
     from scripturelamb.brain import server, tts as _tts
     from scripturelamb import app
     monkeypatch.setattr(_tts, "available", lambda: False)
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer_stream", _stream_answer("神爱世人"))
 
     async def scenario():
         async with server.serve(None, sample_verses, host="127.0.0.1", port=8793):
@@ -41,16 +52,16 @@ def test_hello_then_user_text_full_message_order(monkeypatch, sample_verses):
                 await ws.send(json.dumps({"type": "hello", "caps": []}))
                 await ws.send(json.dumps({"type": "user_text", "text": "约3:16"}))
                 got = []
-                for _ in range(5):
-                    got.append(json.loads(await asyncio.wait_for(ws.recv(), 10)))
-                return got
+                while True:
+                    o = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    got.append(o)
+                    if len(got) > 1 and o.get("type") == "state" and o.get("phase") == "idle":
+                        return got
 
     outs = asyncio.run(scenario())
-    # hello 的 idle 在最前;随后才是这一问的 thinking/action/say/idle
-    assert outs[0] == {"type": "state", "phase": "idle"}         # hello 的应答
-    assert [o["type"] for o in outs[1:]] == ["state", "action", "say", "state"]
-    assert outs[1]["phase"] == "thinking" and outs[4]["phase"] == "idle"
-    assert outs[3]["text"] == "神爱世人"
+    assert outs[0] == {"type": "state", "phase": "idle"}         # hello 的应答(消费掉,不错位)
+    assert outs[1] == {"type": "state", "phase": "thinking"}     # 随后这一问
+    assert [o for o in outs if o["type"] == "say_done"][0]["text"] == "神爱世人"
 
 
 def test_server_fires_proactive_when_idle(monkeypatch, sample_verses):
