@@ -37,6 +37,25 @@ def test_one_tool_call_executes_then_answers(monkeypatch):
     assert out == "据搜索:约5600点" and n["c"] == 2
 
 
+def test_voice_command_collected_and_decoupled(monkeypatch):
+    # 语音指令开:模型调 play_sound → 收进 commands 出参(与回复文本解耦),照常给出文本
+    from scripturelamb.brain import commands as cm
+    monkeypatch.setattr(world, "tools_enabled", lambda: False)      # 世界模式关
+    monkeypatch.setattr(cm, "enabled", lambda: True)               # 语音指令开
+    n = {"c": 0}
+
+    def fake_chat_full(msgs, tools=None):
+        n["c"] += 1
+        if n["c"] == 1:
+            return {"content": "", "tool_calls": [
+                {"function": {"name": "play_sound", "arguments": {"name": "joyful"}}}]}
+        return {"content": "好呀~", "tool_calls": None}
+    monkeypatch.setattr(app, "chat_full", fake_chat_full)
+    cmds = []
+    out = app._chat_with_tools([{"role": "user", "content": "发个开心的声音"}], commands=cmds)
+    assert out == "好呀~" and cmds == [{"kind": "sound", "name": "joyful"}]
+
+
 def test_bounded_rounds_no_infinite_loop(monkeypatch):
     monkeypatch.setattr(world, "tools_enabled", lambda: True)
     tool_rounds = {"c": 0}

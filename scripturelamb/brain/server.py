@@ -2,7 +2,7 @@
 # 保证:主动绝不覆盖/阻塞被动——被动置 busy、主动只在 not busy 时发;发送走同一把锁避免交错。
 import asyncio, contextlib, json, os, random, time
 import websockets
-from . import protocol, orchestrator, proactive, initiative, vocabulary
+from . import protocol, orchestrator, proactive, initiative, vocabulary, world, commands
 from .context import Context
 
 _MAX_MSG = 32 * 1024 * 1024   # 放宽消息上限:语音(base64 wav)可能超默认 1MB
@@ -21,6 +21,7 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
         state = proactive.SessionState(last_activity=time.monotonic(),
                                        last_proactive=time.monotonic())
         send_lock = asyncio.Lock()                   # 输出通道互斥,主动/被动不交错
+        cfg = {"activity": activity, "allow_speech": allow_speech}   # 运行时可改(config 上行热更新)
 
         async def send_msgs(msgs):
             async with send_lock:
@@ -46,14 +47,15 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
 
         async def idle_loop():
             avoid = None
-            eff_threshold = idle_threshold * (1.0 - 0.7 * min(1.0, max(0.0, activity)))  # 活跃度→缩短阈值
             while True:
+                act = min(1.0, max(0.0, cfg["activity"]))                # 每轮读实时活跃度
+                eff_threshold = idle_threshold * (1.0 - 0.7 * act)       # 活跃度→缩短阈值
                 await asyncio.sleep(random.uniform(eff_threshold * 0.4, eff_threshold))  # 随机间隔
                 try:
                     r = await proactive.tick(
                         state, gen=gen, send=send_proactive, clock=time.monotonic,
                         rng=random, threshold=eff_threshold, cooldown=idle_cooldown,
-                        activity=activity, allow_speech=allow_speech, avoid=avoid)
+                        activity=cfg["activity"], allow_speech=cfg["allow_speech"], avoid=avoid)
                     if r and r != "quiet":
                         avoid = r
                 except Exception:
@@ -68,6 +70,17 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                     msg = protocol.parse_inbound(raw)
                 except Exception as e:
                     await send_msgs([protocol.error(str(e)), protocol.state("idle")])
+                    continue
+                if msg.get("type") == "config":      # 运行时热更新:活跃度/主动说话/世界模式,不重启
+                    if "activity" in msg:
+                        cfg["activity"] = float(msg["activity"])
+                    if "allow_speech" in msg:
+                        cfg["allow_speech"] = bool(msg["allow_speech"])
+                        ctx.allow_speech = cfg["allow_speech"]
+                    if "world_sense" in msg:
+                        world.set_runtime(bool(msg["world_sense"]))
+                    if "voice_commands" in msg:
+                        commands.set_enabled(bool(msg["voice_commands"]))
                     continue
                 if msg.get("type") == "listening":   # 控制信号:粘性抑制主动 + 广播,不进 orchestrator
                     now = time.monotonic()

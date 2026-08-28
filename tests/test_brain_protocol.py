@@ -6,6 +6,11 @@ def test_state_message():
     assert protocol.state("thinking") == {"type": "state", "phase": "thinking"}
 
 
+def test_sound_message():
+    assert protocol.sound("joyful") == {"type": "sound", "name": "joyful", "origin": "command"}
+    assert protocol.sound("idle", origin="proactive")["origin"] == "proactive"
+
+
 def test_action_message_defaults():
     assert protocol.action("warm", "nod") == {
         "type": "action", "emotion": "warm", "gesture": "nod",

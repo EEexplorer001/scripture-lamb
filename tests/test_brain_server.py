@@ -9,7 +9,7 @@ def test_server_roundtrip_user_text(monkeypatch, sample_verses):
     from scripturelamb.brain import server, tts as _tts
     from scripturelamb import app
     monkeypatch.setattr(_tts, "available", lambda: False)
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("神爱世人", "faith", []))
 
     async def scenario():
         async with server.serve(None, sample_verses, host="127.0.0.1", port=8799):
@@ -33,7 +33,7 @@ def test_hello_then_user_text_full_message_order(monkeypatch, sample_verses):
     from scripturelamb.brain import server, tts as _tts
     from scripturelamb import app
     monkeypatch.setattr(_tts, "available", lambda: False)
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("神爱世人", "faith", []))
 
     async def scenario():
         async with server.serve(None, sample_verses, host="127.0.0.1", port=8793):
@@ -88,3 +88,24 @@ def test_listening_signal_emits_listening_state(monkeypatch, sample_verses):
                 return json.loads(await asyncio.wait_for(ws.recv(), 10))
 
     assert asyncio.run(scenario()) == {"type": "state", "phase": "listening"}
+
+
+def test_config_message_hot_updates_runtime(monkeypatch, sample_verses):
+    # config 上行热更新:world_sense / voice_commands 进程级开关即时生效(不重启)
+    import websockets
+    from scripturelamb.brain import server, tts as _tts, world, commands
+    monkeypatch.setattr(_tts, "available", lambda: False)
+
+    async def scenario():
+        async with server.serve(None, sample_verses, host="127.0.0.1", port=8781):
+            async with websockets.connect("ws://127.0.0.1:8781") as ws:
+                await ws.send(json.dumps({"type": "config", "world_sense": True,
+                                          "voice_commands": True, "activity": 0.9}))
+                await asyncio.sleep(0.3)                # 让服务端处理 config
+
+    try:
+        asyncio.run(scenario())
+        assert world.enabled() is True and commands.enabled() is True
+    finally:
+        world.set_runtime(None)                        # 复位进程级开关
+        commands.set_enabled(False)

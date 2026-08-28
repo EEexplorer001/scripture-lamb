@@ -2,7 +2,7 @@
 import urllib.error
 from .client import chat, chat_full
 from . import router, index, prompts
-from .brain import world
+from .brain import world, commands as commands_mod
 
 
 _TOOL_HINT_SYS = "\n\n【联网工具】你有 web_search,可上网查实时/外部信息(股指、天气、新闻、事实等)。"
@@ -23,13 +23,17 @@ def _with_tool_hint(messages):
     return msgs
 
 
-def _chat_with_tools(messages, max_rounds=3):
-    # WORLD_SENSE 关 → 纯本地 chat(现状)。开 → 工具调用环:模型可调 web_search 查实时信息,
-    # 执行后把结果喂回再问,有界(≤max_rounds)防打转。据搜索结果作答,搜不到老实说(接地纪律)。
-    if not world.tools_enabled():
+def _chat_with_tools(messages, max_rounds=3, commands=None):
+    # 工具环:web_search(world_sense 开)查实时信息 + 表达指令(语音指令开)play_sound/do_gesture。
+    # 两者都关 → 纯本地 chat(默认路径,单测不受影响)。指令被调 → 追加到 commands 出参(与语音解耦)。
+    use_web = world.tools_enabled()
+    use_cmd = commands_mod.enabled()
+    if not use_web and not use_cmd:
         return chat(messages)
-    messages = _with_tool_hint(messages)
-    tools = [world.WEB_SEARCH_TOOL]
+    tools = (list(commands_mod.COMMAND_TOOLS) if use_cmd else []) + \
+            ([world.WEB_SEARCH_TOOL] if use_web else [])
+    if use_web:
+        messages = _with_tool_hint(messages)       # 搜索需提示;指令工具靠用户明确要求触发
     for _ in range(max_rounds):
         msg = chat_full(messages, tools=tools)
         calls = msg.get("tool_calls")
@@ -38,7 +42,14 @@ def _chat_with_tools(messages, max_rounds=3):
         messages.append(msg)                       # 助手带 tool_calls 的消息
         for c in calls:
             fn = c.get("function", {})
-            result = world.run_tool(fn.get("name", ""), fn.get("arguments", {}))
+            nm, a = fn.get("name", ""), fn.get("arguments", {})
+            if nm in commands_mod.COMMAND_NAMES:
+                cmd = commands_mod.run_command(nm, a)
+                if cmd is not None and commands is not None:
+                    commands.append(cmd)           # 收集指令,交 orchestrator 变下行
+                result = "已执行"
+            else:
+                result = world.run_tool(nm, a)
             messages.append({"role": "tool", "content": result})
     return chat_full(messages).get("content", "") or chat(messages)   # 超轮:收尾纯答
 
@@ -56,7 +67,8 @@ def _msgs(system, history, user, memories=None, time_ctx=None):
             {"role": "user", "content": user}]
 
 
-def answer(query, E, verses, history=None, memories=None, time_ctx=None):
+def answer(query, E, verses, history=None, memories=None, time_ctx=None, commands=None):
+    # commands:可选出参(list),语音指令(play_sound/do_gesture)被触发时收集,供 orchestrator 变下行。
     # 1) 危机硬兜底(不经模型)
     if router.crisis_gate(query):
         return prompts.build_crisis_response(), "crisis", []
@@ -64,19 +76,22 @@ def answer(query, E, verses, history=None, memories=None, time_ctx=None):
     mode = router.classify(query)
     if mode == "professional":
         text = _chat_with_tools(_msgs(prompts.PROFESSIONAL_SYSTEM, history,
-                                      prompts.build_professional_prompt(query), memories, time_ctx))
+                                      prompts.build_professional_prompt(query), memories, time_ctx),
+                                commands=commands)
         return text, "professional", []
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
         hits = index.merge_hits(ref_hits, sem_hits)
         text = _chat_with_tools(_msgs(prompts.FAITH_SYSTEM, history,
-                                      prompts.build_faith_prompt(query, hits), memories, time_ctx))
+                                      prompts.build_faith_prompt(query, hits), memories, time_ctx),
+                                commands=commands)
         return text, "faith", hits
     # life:轻量检索,经文仅作可选安慰,不列入展示
     sem_hits = index.retrieve(query, E, verses, k=3)
     text = _chat_with_tools(_msgs(prompts.LIFE_SYSTEM, history,
-                                  prompts.build_life_prompt(query, sem_hits), memories, time_ctx))
+                                  prompts.build_life_prompt(query, sem_hits), memories, time_ctx),
+                            commands=commands)
     return text, "life", []
 
 

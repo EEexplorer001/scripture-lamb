@@ -111,6 +111,8 @@ async def main():
                         # 主动动作 → 出一声它自己的小声音(回复不 blip,升调说话已是它的声,避免机械)
                         if o.get("type") == "action" and o.get("origin") == "proactive":
                             await play_muted(sound.synth(o.get("emotion", "curious")))
+                        if o.get("type") == "sound":               # 语音指令触发的小声音
+                            await play_muted(sound.synth(o.get("name", "calm")))
                         if o.get("type") == "say" and o.get("audio"):
                             await play_muted(base64.b64decode(o["audio"]))
             except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,

@@ -20,7 +20,7 @@ def test_hello_acks_idle(monkeypatch, sample_verses):
 def test_user_text_full_sequence(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     monkeypatch.setattr(app, "answer",
-                        lambda q, E, v, history=None, memories=None, time_ctx=None: ("神爱世人", "faith", [("约翰福音 3:16", "神爱世人", 1.0)]))
+                        lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("神爱世人", "faith", [("约翰福音 3:16", "神爱世人", 1.0)]))
     monkeypatch.setattr(orchestrator.gesture, "decide", lambda e, rng=None: "nod")   # 固定动作以断言
     outs = orchestrator.handle_inbound(
         {"type": "user_text", "text": "约翰福音3:16"}, None, sample_verses, _ctx())
@@ -31,6 +31,24 @@ def test_user_text_full_sequence(monkeypatch, sample_verses):
     assert outs[2]["text"] == "神爱世人"
     assert outs[2]["refs"] == ["约翰福音 3:16"]
     assert outs[2]["audio"] is None
+
+
+def test_voice_command_produces_sound_and_gesture_downlinks(monkeypatch, sample_verses):
+    # 语音指令(play_sound/do_gesture)被触发 → orchestrator 追加 sound / 纯动作 下行(与回复解耦)
+    _no_tts(monkeypatch)
+
+    def fake_answer(q, E, v, history=None, memories=None, time_ctx=None, commands=None):
+        if commands is not None:
+            commands.append({"kind": "sound", "name": "joyful"})
+            commands.append({"kind": "gesture", "gesture": "nod"})
+        return ("好呀", "life", [])
+    monkeypatch.setattr(app, "answer", fake_answer)
+    outs = orchestrator.handle_inbound(
+        {"type": "user_text", "text": "发个开心声音再点头"}, None, sample_verses, _ctx())
+    snd = [o for o in outs if o["type"] == "sound"]
+    assert snd and snd[0] == {"type": "sound", "name": "joyful", "origin": "command"}
+    cmd_act = [o for o in outs if o["type"] == "action" and o.get("origin") == "command"]
+    assert cmd_act and cmd_act[0]["gesture"] == "nod"
 
 
 def test_touch_is_ignored(monkeypatch, sample_verses):
@@ -47,7 +65,7 @@ def test_unknown_type_returns_error(monkeypatch, sample_verses):
 def test_audio_path_uses_stt(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     monkeypatch.setattr(_stt_mod, "transcribe", lambda pcm, rate=16000: "约翰福音3:16")
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None: ("神爱世人", "faith", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("神爱世人", "faith", []))
     outs = orchestrator.handle_inbound(
         {"type": "audio", "format": "pcm16", "rate": 16000, "data": "AAAA"},
         None, sample_verses, _ctx())
@@ -59,7 +77,7 @@ def test_audio_path_uses_stt(monkeypatch, sample_verses):
 def test_say_includes_audio_when_tts_available(monkeypatch, sample_verses):
     monkeypatch.setattr(_tts_mod, "available", lambda: True)
     monkeypatch.setattr(_tts_mod, "synthesize", lambda text: b"WAVDATA")
-    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None: ("答", "life", []))
+    monkeypatch.setattr(app, "answer", lambda q, E, v, history=None, memories=None, time_ctx=None, commands=None: ("答", "life", []))
     outs = orchestrator.handle_inbound({"type": "user_text", "text": "hi"}, None, sample_verses, _ctx())
     say = [o for o in outs if o["type"] == "say"][0]
     import base64
@@ -70,7 +88,7 @@ def test_multi_turn_accumulates_and_passes_history(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     seen = []
 
-    def fake_answer(q, E, v, history=None, memories=None, time_ctx=None):
+    def fake_answer(q, E, v, history=None, memories=None, time_ctx=None, commands=None):
         seen.append(history)
         return (f"R:{q}", "life", [])
     monkeypatch.setattr(app, "answer", fake_answer)
@@ -103,7 +121,7 @@ def test_long_term_memory_retrieved_and_stored(monkeypatch, sample_verses):
     _no_tts(monkeypatch)
     seen = {}
 
-    def fake_answer(q, E, v, history=None, memories=None, time_ctx=None):
+    def fake_answer(q, E, v, history=None, memories=None, time_ctx=None, commands=None):
         seen["memories"] = memories
         return ("答", "life", [])
     monkeypatch.setattr(app, "answer", fake_answer)

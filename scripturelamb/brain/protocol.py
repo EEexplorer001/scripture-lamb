@@ -24,6 +24,11 @@ def heard(text):
     return {"type": "heard", "text": text}
 
 
+def sound(name, origin="command"):
+    # 让身体发出一声非语言小声音(name=情绪/状态名);由语音指令触发,与说话解耦
+    return {"type": "sound", "name": name, "origin": origin}
+
+
 def parse_inbound(raw):
     try:
         msg = json.loads(raw)
