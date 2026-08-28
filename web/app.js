@@ -1,0 +1,101 @@
+// 读经小羊 前端:连身体枢纽的 WebSocket,把下行事件渲染成脸 + 聊天 + 状态。
+// 音频(采麦/播放)在 Python 身体侧;这里只显示。脸的情绪/状态靠 #lamb 的 class 驱动。
+const WS_PORT = 8801;
+const lamb = document.getElementById("lamb");
+const stateLabel = document.getElementById("state-label");
+const chat = document.getElementById("chat");
+const banner = document.getElementById("link-banner");
+const form = document.getElementById("input-row");
+const textInput = document.getElementById("text");
+
+const EMOTIONS = ["warm", "joyful", "curious", "thoughtful", "comforting",
+                  "reverent", "playful", "concerned", "calm", "attentive"];
+const STATES = ["idle", "listening", "thinking", "speaking"];
+
+function setEmotion(emo) {
+  EMOTIONS.forEach(e => lamb.classList.remove(e));
+  lamb.classList.add(EMOTIONS.includes(emo) ? emo : "calm");
+}
+function setState(phase) {
+  STATES.forEach(s => lamb.classList.remove("state-" + s));
+  lamb.classList.add("state-" + (STATES.includes(phase) ? phase : "idle"));
+  stateLabel.textContent = phase || "idle";
+}
+// speaking 是"正在放音"的瞬时态,结束后回落到 idle;单独跟踪避免和情绪打架
+let speaking = false;
+function setSpeaking(on) {
+  speaking = on;
+  if (on) setState("speaking");
+  else setState("idle");
+}
+
+function bubble(text, who, opts = {}) {
+  const b = document.createElement("div");
+  b.className = "bubble " + (who === "you" ? "you" : "lamb");
+  if (opts.origin === "proactive") b.classList.add("proactive");
+  if (opts.origin === "local") b.classList.add("local");
+  const label = who === "you" ? "你" + (opts.voice ? "(语音)" : "")
+    : (opts.origin === "proactive" ? "🐑 小羊(主动)"
+      : opts.origin === "local" ? "🐑 小羊(离线陪伴)" : "🐑 小羊");
+  b.innerHTML = `<div class="who">${label}</div>` + escapeHtml(text);
+  if (opts.refs && opts.refs.length) {
+    const r = document.createElement("div");
+    r.className = "refs";
+    r.textContent = "📖 " + opts.refs.join("，");
+    b.appendChild(r);
+  }
+  chat.appendChild(b);
+  chat.scrollTop = chat.scrollHeight;
+}
+function escapeHtml(s) {
+  return (s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+function handle(msg) {
+  switch (msg.type) {
+    case "state":
+      if (!speaking) setState(msg.phase);            // 说话中不被 idle/thinking 打断
+      break;
+    case "action":
+      setEmotion(msg.emotion);
+      break;
+    case "say":
+      bubble(msg.text, "lamb", { origin: msg.origin, refs: msg.refs });
+      break;
+    case "heard":
+      bubble(msg.text, "you", { voice: true });
+      break;
+    case "error":
+      bubble("⚠️ " + msg.message, "lamb");
+      break;
+    case "body":                                     // 身体本地事件
+      if (msg.event === "link") {
+        banner.classList.toggle("hidden", msg.online);
+      } else if (msg.event === "listening") {
+        setState(msg.on ? "listening" : "idle");
+      } else if (msg.event === "speaking") {
+        setSpeaking(msg.on);
+      } else if (msg.event === "sound") {
+        setEmotion(msg.emotion);                      // 小声音时闪一下对应情绪
+      }
+      break;
+  }
+}
+
+let ws;
+function connect() {
+  ws = new WebSocket(`ws://${location.hostname || "127.0.0.1"}:${WS_PORT}`);
+  ws.onmessage = e => { try { handle(JSON.parse(e.data)); } catch (_) {} };
+  ws.onclose = () => { stateLabel.textContent = "身体未连接…"; setTimeout(connect, 1500); };
+  ws.onopen = () => { stateLabel.textContent = "idle"; };
+}
+connect();
+
+form.addEventListener("submit", e => {
+  e.preventDefault();
+  const t = textInput.value.trim();
+  if (!t || !ws || ws.readyState !== 1) return;
+  bubble(t, "you");
+  ws.send(JSON.stringify({ type: "user_text", text: t }));
+  textInput.value = "";
+});

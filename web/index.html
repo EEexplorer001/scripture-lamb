@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>读经小羊</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="link-banner" class="banner hidden">🔌 离线陪伴模式(连不上主脑)</div>
+
+    <!-- 小羊的脸(Vector 式屏幕脸)。情绪/状态由 #lamb 的 class 驱动 -->
+    <svg id="lamb" viewBox="0 0 320 300" class="calm state-idle" aria-label="小羊的脸">
+      <!-- 耳朵 -->
+      <ellipse class="ear ear-l" cx="70"  cy="150" rx="26" ry="40"/>
+      <ellipse class="ear ear-r" cx="250" cy="150" rx="26" ry="40"/>
+      <!-- 头部羊毛(几团叠出蓬松) -->
+      <g class="wool">
+        <circle cx="160" cy="95"  r="60"/>
+        <circle cx="105" cy="120" r="46"/>
+        <circle cx="215" cy="120" r="46"/>
+        <circle cx="120" cy="170" r="44"/>
+        <circle cx="200" cy="170" r="44"/>
+        <circle cx="160" cy="185" r="50"/>
+      </g>
+      <!-- 脸盘 -->
+      <ellipse class="face" cx="160" cy="160" rx="78" ry="72"/>
+      <!-- 腮红 -->
+      <circle class="cheek cheek-l" cx="112" cy="178" r="13"/>
+      <circle class="cheek cheek-r" cx="208" cy="178" r="13"/>
+      <!-- 眼睛 -->
+      <g class="eyes">
+        <ellipse class="eye eye-l" cx="132" cy="150" rx="12" ry="16"/>
+        <ellipse class="eye eye-r" cx="188" cy="150" rx="12" ry="16"/>
+        <circle class="shine shine-l" cx="136" cy="145" r="3.5"/>
+        <circle class="shine shine-r" cx="192" cy="145" r="3.5"/>
+      </g>
+      <!-- 嘴 -->
+      <path class="mouth" d="M146 192 Q160 202 174 192"/>
+    </svg>
+
+    <div id="state-label">idle</div>
+  </div>
+
+  <div id="side">
+    <h1>读经小羊 🐑</h1>
+    <div id="chat"></div>
+    <form id="input-row" autocomplete="off">
+      <input id="text" type="text" placeholder="打字,或直接对着麦克风说话…" />
+      <button type="submit">发送</button>
+    </form>
+    <div id="hint">语音免提:直接说话即可(由身体端采集)。</div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

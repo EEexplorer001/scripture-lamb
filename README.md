@@ -48,9 +48,14 @@ python3 -m venv .venv && ./.venv/bin/pip install numpy
 ```bash
 # 终端 A:起大脑
 CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
-# 终端 B:模拟身体(命令行)—— 免提续听:直接说话即可,VAD 自动断句,也能打字
+# 终端 B(图形界面 · 推荐):身体枢纽 + 小羊的脸,浏览器打开 http://127.0.0.1:8800
+./.venv/bin/python tools/body_server.py
+# 或 终端 B(纯命令行):免提续听,直接说话即可,也能打字
 ./.venv/bin/python tools/mock_body.py
 ```
+**图形界面**(`body_server` + `web/`):浏览器里看小羊的**脸**随情绪/状态(倾听/思考/说话)变化、
+聊天与经文、主动消息、离线降级横幅;语音免提由身体端(Python)采集播放。这套前端**同时就是将来
+机器人的"屏幕脸"**。设计见 `docs/superpowers/specs/2026-08-28-web-ui-design.md`。
 **语音**:身体端(`scripturelamb/body/`)用 `sox` 免提采集 + VAD 自动断句(替代死板 5 秒)+ 半双工
 (它说话时静音麦克风防自听);大脑侧 STT 走 whisper.cpp、TTS 默认 edge 神经嗓音(离线自动回退本地 `say`)。
 装好 `sox` / `whisper-cli`(+ 模型 `data/models/ggml-small.bin`)即启用。协议(含 `listening` 信号)见

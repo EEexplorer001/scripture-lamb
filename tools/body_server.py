@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+# 身体枢纽:连大脑(复用全部 Python 身体:采麦/播音/半双工/降级/声音/failover)+ 给浏览器脸供数据。
+# 浏览器只做显示/输入(架构里的"屏幕脸" B1)。音频硬件仍在 Python 侧。
+#   终端A:python -m scripturelamb.brain.server
+#   终端B:python tools/body_server.py     → 浏览器打开 http://127.0.0.1:8800
+import asyncio, base64, functools, json, os, random, sys, threading
+import http.server
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import websockets
+from scripturelamb.body import audio, sound
+from scripturelamb.body.listen import HalfDuplex, listen_loop
+from scripturelamb.body.reflex_brain import LocalReflexBrain
+from scripturelamb.body.brain_client import Failover, LocalBrainAdapter
+from scripturelamb.scripture import load_bible
+from scripturelamb.brain import stt, tts
+
+BRAIN_URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
+HTTP_PORT = int(os.environ.get("BODY_HTTP_PORT", "8800"))
+WS_PORT = int(os.environ.get("BODY_WS_PORT", "8801"))
+MAX = 32 * 1024 * 1024
+RETRY_S = 3.0
+IDLE_SOUND = os.environ.get("IDLE_SOUND", "0").lower() in ("1", "true", "on", "yes")
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+
+def _serve_static():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=WEB_DIR)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+
+def _local_say(text):
+    try:
+        return tts._say(text)
+    except Exception:
+        return None
+
+
+async def main():
+    verses = load_bible()
+    reflex = LocalReflexBrain(verses)
+    hd = HalfDuplex()
+    st = {"ws": None, "running": True}
+    browsers = set()
+
+    async def to_browser(obj):
+        if not browsers:
+            return
+        data = json.dumps(obj, ensure_ascii=False)
+        for b in list(browsers):
+            try:
+                await b.send(data)
+            except Exception:
+                browsers.discard(b)
+
+    failover = Failover(on_switch=lambda up: asyncio.ensure_future(
+        to_browser({"type": "body", "event": "link", "online": up})))
+
+    async def play_muted(audio_bytes):
+        hd.mute()
+        await to_browser({"type": "body", "event": "speaking", "on": True})
+        try:
+            await audio.play(audio_bytes)
+        finally:
+            hd.unmute()
+            await to_browser({"type": "body", "event": "speaking", "on": False})
+
+    def emit(role, text, refs):            # 降级本地脑的输出 → 浏览器显示
+        if role == "heard":
+            asyncio.ensure_future(to_browser({"type": "heard", "text": text}))
+        elif role == "local":
+            asyncio.ensure_future(to_browser(
+                {"type": "say", "text": text, "refs": refs, "origin": "local"}))
+
+    adapter = LocalBrainAdapter(
+        reflex, transcribe=(stt.transcribe if stt.available() else None),
+        synthesize=(_local_say if tts._say_available() else None), play=play_muted, emit=emit)
+
+    async def on_text(text):
+        ws = st["ws"]
+        if ws and failover.online:
+            await ws.send(json.dumps({"type": "user_text", "text": text}))
+        else:
+            await adapter.on_text(text)
+
+    async def on_audio(wav):
+        ws = st["ws"]
+        if ws and failover.online:
+            await ws.send(json.dumps({"type": "audio", "format": "wav", "rate": audio.RATE,
+                                      "data": base64.b64encode(wav).decode("ascii")}))
+        else:
+            await adapter.on_audio(wav)
+        await to_browser({"type": "body", "event": "listening", "on": False})
+
+    async def on_listening():
+        await to_browser({"type": "body", "event": "listening", "on": True})
+        ws = st["ws"]
+        if ws and failover.online:
+            await ws.send(json.dumps({"type": "listening"}))
+
+    async def connector():
+        while st["running"]:
+            try:
+                async with websockets.connect(BRAIN_URL, max_size=MAX) as ws:
+                    await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker", "mic"]}))
+                    st["ws"] = ws
+                    failover.mark_up()
+                    async for raw in ws:
+                        o = json.loads(raw)
+                        await to_browser(o)                    # 原样转给浏览器渲染
+                        if o.get("type") == "action" and o.get("origin") == "proactive":
+                            await to_browser({"type": "body", "event": "sound",
+                                              "emotion": o.get("emotion", "curious")})
+                            await play_muted(sound.synth(o.get("emotion", "curious")))
+                        if o.get("type") == "say" and o.get("audio"):
+                            await play_muted(base64.b64decode(o["audio"]))
+            except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,
+                    ConnectionError, asyncio.CancelledError):
+                pass
+            st["ws"] = None
+            failover.mark_down()
+            if not st["running"]:
+                break
+            await asyncio.sleep(RETRY_S)
+
+    async def record(on_start=None):
+        return await audio.record_utterance(on_start=on_start, abort=lambda: hd.muted)
+
+    async def listener():
+        if not audio.available():
+            return
+        await listen_loop(record=record, send_listening=on_listening, send_audio=on_audio,
+                          halfduplex=hd, on_start=lambda: None)
+
+    async def idle_noise():
+        if not IDLE_SOUND:
+            return
+        while st["running"]:
+            await asyncio.sleep(random.uniform(45, 90))
+            if not hd.muted:
+                await to_browser({"type": "body", "event": "sound", "emotion": "idle"})
+                await play_muted(sound.synth("idle"))
+
+    async def browser_handler(ws):
+        browsers.add(ws)
+        try:
+            async for raw in ws:
+                msg = json.loads(raw)
+                if msg.get("type") == "user_text" and msg.get("text"):
+                    await on_text(msg["text"])
+        except websockets.ConnectionClosed:
+            pass
+        finally:
+            browsers.discard(ws)
+
+    _serve_static()
+    print(f"🐑 小羊界面就绪 → 浏览器打开 http://127.0.0.1:{HTTP_PORT}", flush=True)
+    tasks = [asyncio.create_task(t) for t in (connector(), listener(), idle_noise())]
+    try:
+        async with websockets.serve(browser_handler, "127.0.0.1", WS_PORT):
+            await asyncio.Future()
+    finally:
+        st["running"] = False
+        for t in tasks:
+            t.cancel()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
