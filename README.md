@@ -56,6 +56,10 @@ CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
 装好 `sox` / `whisper-cli`(+ 模型 `data/models/ggml-small.bin`)即启用。协议(含 `listening` 信号)见
 `docs/superpowers/specs/2026-08-28-perception-listening-design.md`。
 
+**离线不失能(降级本地脑)**:连不上大脑(主脑关/WiFi 断)时,身体自动进本地陪伴模式——
+经文直查(`念约翰3:16` 无需模型)、问候/安慰模板、优雅兜底,并本地 `say` 出声;主脑恢复自动切回。
+见 `docs/superpowers/specs/2026-08-28-degraded-local-brain-design.md`。
+
 ### 旋钮(环境变量)
 - `MEMORY_MAX_TURNS`(短期记忆轮数,默认 12)、`OLLAMA_NUM_CTX`(上下文 token,默认 8192)
 - `PROACTIVE_ACTIVITY`(0~1 活跃度,默认 0.3;越高越爱主动、越少发呆)
