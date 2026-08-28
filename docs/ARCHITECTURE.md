@@ -5,6 +5,9 @@
 > 不是一个无状态问答机。**陪伴者本质是有状态的**,记忆是地基,不是后加的功能。
 >
 > 日期:2026-08-26 · 状态:待评审
+> 修订 2026-08-28:补入**感知/倾听层**细化(VAD 免提断句、半双工、本地倾听反射)、
+> **音频身体↔大脑边界**(麦克风/播放在身体,STT/TTS 在大脑)、**B-cog 降级本地脑**
+> (离电脑也能初级交流)、以及 **E2E/回归 harness** 作为交付级验证项。
 
 ## 0. 第一性原则(不可动摇)
 
@@ -14,6 +17,7 @@
 4. **分层解耦**:每层单一职责、清晰接口、可独立测试与替换;依赖只从上指向下/指向契约。
 5. **有状态优先**:会话、记忆、人格延续是**一等公民**,从架构第一天就在(此前遗漏,现补正)。
 6. **可分发**:最终必须是**别人能下载即用的本地程序**(见 §9 D 层),不是"只有作者电脑能跑的代码"。
+7. **离线不失能(降级而非失声)**:麦克风/扬声器是**机器人身体硬件**,随机身走。连不上主脑(WiFi 断/主机关)时,身体仍**本地保有初级交流**——直查经文、模板问候/安慰、优雅兜底——绝不变成哑巴。7B 跑不进 Pi 是既定约束(见 §3 B-cog),故完整对话仍需主脑在网内可达,同 Reachy Mini 把重脑 offload。
 
 ## 1. 顶层视图
 
@@ -28,13 +32,17 @@
 │  L1 传输层 Transport       WebSocket 服务(薄壳)+ 消息协议            │
 │  L0 基础   Client/Index/Time   Ollama 客户端 · 圣经索引 · 时间感        │
 └──────────────────────────── WebSocket 契约(唯一接缝)──────────────────┘
-┌──────────────────── 身体(树莓派 · 反射 + 渲染)────────────────────────┐
-│  B3 行为机  idle/listening/thinking/speaking/reacting 状态机           │
+      ▲ 音频双向过契约:身体上行 audio(采集) · 大脑下行 say.audio(TTS)
+┌──────────────────── 身体(树莓派 · 反射 + 渲染 + 降级脑)──────────────────┐
+│  B-cog 降级认知  连不上主脑时的本地初级交流(经文直查+模板+兜底)· BrainClient 接缝 │
+│  B3 行为机  idle/listening/thinking/speaking/reacting 状态机(本地驱动转移)   │
 │  B2 活气层  idle 呼吸 + 抖动 + 噪声 + 宏观 fidget(防死板)             │
-│  B1 渲染层  语义名→具体轨迹角度(屏幕脸表情 / 头部动作 / 逆运动学)     │
-│  B0 反射层  唤醒词 / VAD / 人脸追踪 / 电机·舵机实时控制(低延迟)       │
+│  B1 渲染层  语义名→具体轨迹角度(屏幕脸表情 / 头部动作 / 逆运动学)· 倾听专注反射本地渲染 │
+│  B0 反射层  唤醒词 / VAD 断句 / 麦克风采集 · 扬声器播放 · 半双工静音 / 人脸追踪 / 电机(低延迟)│
 └────────────────────────────────────────────────────────────────────────┘
 ```
+
+> **音频归属(2026-08-28 定)**:麦克风采集、VAD 断句、半双工静音、扬声器播放 **全在身体 B0**(硬件 I/O,随机身走,可移植:Mac 开发 `sox`/`afplay` → Pi `arecord`/`aplay`,仅换后端)。**STT/TTS 在大脑**(L2/L3,重计算,走 WiFi)。**倾听专注反射本地渲染,不等大脑往返**——WiFi 抖动也不看起来像死机。
 
 ## 2. 大脑各层(职责 / 接口 / 依赖 / 状态)
 
@@ -42,39 +50,54 @@
 |---|---|---|---|---|
 | **L0 Client** | Ollama HTTP:chat/embed + 配置 | `chat(msgs)` `embed(texts)` | — | ✅ 已建 |
 | **L0 Index** | 圣经载入/建索引/语义检索/引用直查 | `retrieve` `lookup_refs` `merge_hits` | Client | ✅ 已建 |
-| **L0 Time** | 日期/时段感(给上下文+主动) | `now_context()` | — | ⬜ 待建 |
+| **L0 Time** | 日期/时段感(给上下文+主动) | `now_context()` | — | ✅ 已建(timectx) |
 | **L1 Transport** | WebSocket 薄壳 + 消息协议 | `serve()` `protocol.*` | Orchestrator | ✅ 已建 |
-| **L2 Perception** | STT(语音转文字);VLM 认知视觉(后期) | `stt.transcribe` | Client/二进制 | 🟡 STT 框架就位待接;VLM 未做 |
+| **L2 Perception** | STT(语音转文字,**音频由身体上行**);VLM 认知视觉(后期) | `stt.transcribe` | Client/二进制 | ✅ STT 已接(whisper.cpp);VLM 未做 |
 | **L3 Expression** | mode/内容→情绪/动作语义 + 强度 | `emotion.derive` `vocabulary` | vocabulary | ✅ 已建(强度暂固定,待"按内容调") |
-| **L4 Cognition** | 读经 RAG + 四模式路由 + 护栏 | `answer(query, ctx)` | Index/Client/prompts | ✅ 已建(**但无状态,是债**) |
-| **L5 Memory** | 短期会话缓冲 + 长期记忆(用户/小羊分开) | `session.append/window` `memory.retrieve/update` | Client/Index(复用向量) | ⬜ **待建(地基级)** |
-| **L6 Persona** | 稳定人格 + 跨会话延续 | 注入 system 的人格块(可含记忆摘要) | Memory | 🟡 有静态人格,无延续 |
-| **L7 Initiative** | 基于记忆+时间主动发起 | `maybe_initiate()` | Memory/Time | ⬜ 待建 |
-| **编排 Orchestrator** | 串起 感知→会话+记忆→认知→表达→TTS→下行 | `handle_inbound(msg, ctx)` | L2–L6 | 🟡 已建但无 session/memory 接缝(**受控重构点**) |
+| **L4 Cognition** | 读经 RAG + 四模式路由 + 护栏 | `answer(query, history, memories, time_ctx)` | Index/Client/prompts | ✅ 已建(已接会话+记忆+时间上下文) |
+| **L5 Memory** | 短期会话缓冲 + 长期记忆(用户/小羊分开) | `Context.history` `MemoryStore.retrieve/remember_from/recent` | Client/Index(复用向量) | ✅ 已建(短期 Context + 长期向量库跨会话) |
+| **L6 Persona** | 稳定人格 + 跨会话延续 | 注入 system 的人格块(可含记忆摘要) | Memory | 🟡 有静态人格 + 记忆注入,抽象人格块延续待完善 |
+| **L7 Initiative** | 基于记忆+时间主动发起 **+ 仲裁**(生成期噤声已建;**倾听期噤声待建**:`listening` 即置 busy,`LISTEN_MAX_S` 看门狗防卡死) | `maybe_initiate()` `SessionState` `tick()` | Memory/Time | 🟡 主动+生成期仲裁 ✅;倾听期抑制 ⬜(感知层里补) |
+| **编排 Orchestrator** | 串起 感知→会话+记忆→认知→表达→TTS→下行 | `handle_inbound(msg, E, verses, ctx)` | L2–L7 | ✅ 已建(持 Context 接会话/记忆;`listening` 分支待感知层补) |
 
 ## 3. 身体各层
 
 | 层 | 职责 | 现状 |
 |---|---|---|
-| **B0 反射** | 唤醒/VAD/人脸追踪/电机实时控制 | ⬜ M2 |
-| **B1 渲染** | 语义名→具体轨迹角度(逆运动学) | ⬜ M2/M3(用 Reachy 复用其库,或自建/Marionette 录) |
-| **B2 活气** | idle 呼吸+抖动+噪声+宏观 fidget | ⬜ M2/M3(**防死板的关键,住这里,不在大脑**) |
-| **B3 行为机** | 状态机 idle/listening/thinking/speaking/reacting | ⬜ M2 |
+| **B0 反射** | 麦克风采集 · **VAD 断句** · 半双工静音 · 扬声器播放 · 唤醒(后)/人脸追踪/电机实时控制。音频后端可插拔(Mac `sox`/`afplay` → Pi `arecord`/`aplay`) | 🟡 mock_body(Mac)先行,`body/audio` 抽后端 |
+| **B1 渲染** | 语义名→具体轨迹角度(逆运动学);**倾听专注反射本地渲染**(不等大脑) | ⬜ M6(用 Reachy 复用其库,或自建/Marionette 录) |
+| **B2 活气** | idle 呼吸+抖动+噪声+宏观 fidget | ⬜ M6(**防死板的关键,住这里,不在大脑**) |
+| **B3 行为机** | 状态机 idle/listening/thinking/speaking/reacting;**本地驱动 idle→listening→(上行)转移**;经 BrainClient 接缝路由到远程/降级脑 | 🟡 感知层里建 |
+| **B-cog 降级认知** | 连不上主脑时的**本地初级交流**:①经文直查(parse_refs + 缓存索引,无需 7B)②模板问候/安慰/回执 ③优雅兜底("我先陪着你")。**BrainClient**:`RemoteBrain`(WiFi)/`LocalReflexBrain`(本地),连接监控自动 failover。可选身体侧 tiny LLM(qwen2.5:0.5b)留后续。 | ⬜ 降级脑里程碑 |
 
 ## 4. 契约(唯一接缝)
 
-- **WebSocket 消息协议**:上行 `hello/user_text/audio/touch`;下行 `state/action/say/error`。
+- **WebSocket 消息协议**:上行 `hello/user_text/audio/touch/`**`listening`**;下行 `state/action/say/error/heard`。
+  - **`listening`**(上行,身体→大脑):人声起始信号。大脑立即 `state.busy=True`(抢占主动)+ 下发 `state("listening")`。**倾听专注反射由身体本地渲染,不靠此往返**;此信号只为**仲裁**(别插用户话)与状态广播。
+  - `audio`(上行):VAD 断句后的整段话(隐含倾听结束)→ STT→应答。
+  - `state.phase` 增 `"listening"`(`state()` 本就接受任意 phase,零改动)。
   ⚠️ 客户端必须消费 `hello` 应答(已修的错位坑)。
 - **表达契约 `vocabulary.py`**:EMOTIONS/GESTURES + `mode→(emotion,gesture,intensity,duration)`,纯数据零角度。
+  - 增语义项 **`attentive` 情绪 + `lean_in` 倾听手势** —— 身体据此本地渲染倾听专注反射。
+- **共享经文核心 `scripturelamb/scripture/`**(接缝):parse_refs + 索引 + 经文载入的**纯核心**,大脑(带 7B 的 L4)与身体(B-cog 降级直查)**共用一份**,不重复代码。
 - **活气责任**:身体端**必须**实现 idle 呼吸/抖动/噪声/宏观 fidget(写入契约作为交付项)。
 
 ## 5. 数据流
 
 **被动一轮(用户开口)**:
 ```
-身体感知(mic→VAD→上传) → L2 STT → L5 取会话窗口+检索长期记忆
+身体 B0 VAD 检测人声起始 → 本地即刻倾听专注反射(B1)+ 上行 listening
+  → 大脑 L7 置 busy(噤声主动)+ 下发 state(listening)
+身体 B0 VAD 断句 → 上行 audio → L2 STT → L5 取会话窗口+检索长期记忆
   → L4 认知(读经RAG+路由+护栏,带记忆上下文) → L5 更新记忆(抽取新事实)
-  → L3 表达(情绪+按内容调强度) → TTS → 下行 state/action/say → 身体 B1/B2 渲染+活气
+  → L3 表达(情绪+按内容调强度) → TTS → 下行 state/action/say
+  → 身体放 say.audio 期间半双工静音麦克风,放完解静音 → 回 idle
+```
+**离线降级一轮(连不上主脑)**:
+```
+身体 B0 VAD → B3 行为机经 BrainClient 发现 RemoteBrain 不可达 → 切 LocalReflexBrain
+  → B-cog:经文直查命中则念经文 / 否则模板问候或安慰兜底 → 本地 TTS 出声
+  (主脑恢复可达 → 自动切回 RemoteBrain)
 ```
 **主动一轮(小羊开口)**:
 ```
@@ -84,10 +107,10 @@ L7 Initiative(定时/事件)读 L5 记忆 + L0 时间 → 生成主动话题
 
 ## 6. 现状 vs 目标:设计债与受控重构点
 
-- **债 1(地基)**:`app.answer(query,E,verses)` 与 `orchestrator.handle_inbound` 是**无状态单轮**。
-  **修法(受控,不推倒)**:引入 `Context` 对象(持会话缓冲 + 记忆句柄 + 人格),`answer` 与 `handle_inbound` 改为接收 `ctx`;身体/协议层不动。
-- **债 2**:强度固定 → 表达层加"按内容调强度"(语义级,留大脑)。
-- **缺口**:L5 记忆、L6 人格延续、L7 主动、L0 时间感、身体各层 —— 均按里程碑补,但**接口在本架构里已预留**。
+- ~~**债 1(地基)**:`app.answer` 与 `handle_inbound` 无状态单轮~~ → **已还(M2)**:引入 `Context`(持会话缓冲 + 记忆句柄),`answer` 收 `history/memories/time_ctx`,`handle_inbound` 持 `ctx`;身体/协议层未动,正如原修法所设。
+- **债 2**:强度固定 → 表达层加"按内容调强度"(语义级,留大脑)。**仍开**。
+- **新债(P4 还)**:经文直查核心尚在 brain 包内,身体降级脑要复用 → 抽出共享 `scripturelamb/scripture/`。
+- **缺口**:L6 人格块延续、身体各层(B0-B3+B-cog)—— 均按里程碑补,**接口在本架构里已预留**。
 
 ## 7. 里程碑重排(对着本架构走)
 
@@ -95,10 +118,16 @@ L7 Initiative(定时/事件)读 L5 记忆 + L0 时间 → 生成主动话题
 |---|---|---|
 | M0 ✅ | 读经脑 + 四模式路由 + 护栏 | L4 |
 | M1 ✅ | 大脑 app:协议/表达/STT-TTS 框架/WebSocket | L1–L3 |
-| **M2 记忆(下一步)** | 引入 `Context`:短期会话缓冲 + 长期记忆(复用向量)+ 人格延续 | L5/L6 + 重构接缝 |
-| M3 主动 + 时间感 | Initiative + 时间上下文 | L7/L0 |
-| **M4 交付分发** | 打包成**别人能下载即用**的本地程序(见 §9),含首次安装向导 | D 层 |
-| M5 真语音 | 接 whisper/piper 二进制 | L2 |
+| M2 ✅ | `Context`:短期会话缓冲 + 长期记忆(复用向量)+ 人格延续 | L5/L6 + 重构接缝 |
+| M3 ✅ | Initiative + 时间上下文 + 真·主动仲裁 + 世界感知开关 | L7/L0 |
+| M5 ✅ | 真语音:whisper.cpp STT + TTS(edge 神经嗓音/say/piper 可插拔)+ 归一化 | L2/L3 |
+| **▶ P1 文档(本轮)** | 更新本架构:感知/倾听边界 + B-cog 降级脑 + E2E 位置(定死分层再动手) | 全局 |
+| **P2 E2E 回归基线** | 动手前先给现有全部流程钉真·端到端回归(真 Ollama+WebSocket+音频,断因果链非只判 200) | D 层验证 |
+| **P3 感知/倾听层** | VAD 免提断句 + 倾听状态机 + 半双工 + 本地专注反射 + `listening` 仲裁;`body/audio`+`body/listen` | B0/B3 + L1/L3/L7 |
+| **P4 降级本地脑** | BrainClient 接缝 + `LocalReflexBrain`(经文直查+模板+兜底)+ 共享 `scripture/` 核心 + 连接 failover | B-cog + 共享核心 |
+| M-声音身份 | 机器人自己的非语言小噪声/情绪音效库(仿 Reachy emotions-library),挂到状态 | B1/B2 |
+| M-世界感知泛化 | world.py → LLM tool-calling/MCP「查任何事」(开关,大脑本地) | L4 |
+| M4 交付分发 | 打包成**别人能下载即用**的本地程序(见 §9),含首次安装向导 | D 层 |
 | M6 身体 | Pi:反射+渲染+活气+行为机,连大脑 | B0–B3 |
 | M7 认知视觉 | VLM 看懂场景 | L2 |
 | M8 自定义外形 | 壳 + 屏幕脸 | B1 |
@@ -134,4 +163,5 @@ L7 Initiative(定时/事件)读 L5 记忆 + L0 时间 → 生成主动话题
 - **单用户**:桌面宠物=一个用户,记忆无需多用户隔离(简化)。
 - **延迟**:启动预热模型;短期记忆省重复;身体反射本地低延迟。
 - **测试铁律**:端到端测试**必须逐字复刻真实客户端序列**(含握手/心跳);性能/延迟靠**真机量**不靠打桩单测(踩过坑)。
+- **E2E / 回归 harness(交付级验证,P2 建)**:除 142 打桩单测外,建一套**真·端到端**场景(真 Ollama + 真 WebSocket + 真音频),覆盖既有全部流程 —— 主动说话开关、世界感知、记忆召回、TTS 真出声、STT 识别、归一化、以及新增的倾听抑制与离线 failover。**断因果链**(如"倾听期主动确实被抑制""失联后 LocalReflexBrain 确实接管"),非只判连接成功。**动手改任何流程前先跑一遍钉住绿基线**,改完回归。位置 `tests/e2e/`(或 `scripts/e2e_*.py`),需真环境故与单测分开标记。
 - **人格双库**:区分"用户记忆"与"小羊自己的记忆"。
