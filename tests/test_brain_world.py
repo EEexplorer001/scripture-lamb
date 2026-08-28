@@ -25,3 +25,68 @@ def test_enabled_flag(monkeypatch):
     assert world.enabled() is True
     monkeypatch.setenv("WORLD_SENSE", "0")
     assert world.enabled() is False
+
+
+# ---- 上网搜索(工具调用)----
+
+_BING_HTML = '''
+<li class="b_algo" data-id iid=SERP.1><h2 class="b_topTitle"><a href="u1">标普500指数 - 维基百科</a></h2>
+<div class="b_caption"><p>标准普尔500指数记录500家美国上市公司股价。</p></div></div></li>
+<li class="b_algo"><h2><a href="u2">标普500今日行情</a></h2>
+<div class="b_caption"><p>最新点位约 5,600 点。</p></div></div></li>
+'''
+
+
+def test_parse_bing_extracts_title_and_snippet():
+    r = world._parse_bing(_BING_HTML)
+    assert len(r) == 2
+    assert r[0][0] == "标普500指数 - 维基百科"
+    assert "500家" in r[0][1]
+    assert r[1][0] == "标普500今日行情" and "5,600" in r[1][1]
+
+
+def test_parse_bing_bad_html_is_empty():
+    assert world._parse_bing("<html>no results here</html>") == []
+    assert world._parse_bing("") == []
+
+
+def test_parse_bing_filters_dictionary_junk():
+    # Bing 对"标普500"劫持成"标"字典结果 → 过滤掉,保留真结果
+    htmlx = ('<li class="b_algo"><h2><a>標 biāo - 汉典</a></h2>'
+             '<div class="b_caption"><p>字典释义</p></div></div></li>'
+             '<li class="b_algo"><h2><a>标普500指数实时行情_英为财情</a></h2>'
+             '<div class="b_caption"><p>标普500最新走势</p></div></div></li>')
+    r = world._parse_bing(htmlx)
+    assert len(r) == 1 and "英为财情" in r[0][0]         # 字典被滤,真结果留下
+
+
+def test_tools_enabled_follows_world_sense(monkeypatch):
+    monkeypatch.setenv("WORLD_SENSE", "1")
+    assert world.tools_enabled() is True
+    monkeypatch.setenv("WORLD_SENSE", "0")
+    assert world.tools_enabled() is False
+
+
+def test_web_search_formats_results(monkeypatch):
+    monkeypatch.setattr(world, "_bing", lambda q, k=4: [("标普500", "5,600 点"), ("解释", "")])
+    out = world.web_search("标普500", backend="bing")
+    assert "标普500:5,600 点" in out and "- 解释" in out
+
+
+def test_web_search_no_results_is_honest(monkeypatch):
+    monkeypatch.setattr(world, "_bing", lambda q, k=4: [])
+    out = world.web_search("不存在的东西", backend="bing")
+    assert "没有查到" in out                              # 老实说没查到,不编
+
+
+def test_web_search_swallows_errors(monkeypatch):
+    def boom(q, k=4):
+        raise RuntimeError("net down")
+    monkeypatch.setattr(world, "_bing", boom)
+    assert "没有查到" in world.web_search("x", backend="bing")   # 抓取失败也不崩
+
+
+def test_run_tool_dispatches_web_search(monkeypatch):
+    monkeypatch.setattr(world, "web_search", lambda q, **kw: f"搜索:{q}")
+    assert world.run_tool("web_search", {"query": "天气"}) == "搜索:天气"
+    assert "未知工具" in world.run_tool("nope", {})

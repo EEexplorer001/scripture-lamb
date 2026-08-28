@@ -54,7 +54,7 @@
 | **L1 Transport** | WebSocket 薄壳 + 消息协议 | `serve()` `protocol.*` | Orchestrator | ✅ 已建 |
 | **L2 Perception** | STT(语音转文字,**音频由身体上行**);VLM 认知视觉(后期) | `stt.transcribe` | Client/二进制 | ✅ STT 已接(whisper.cpp);VLM 未做 |
 | **L3 Expression** | mode/内容→情绪/动作语义 + 强度 | `emotion.derive` `vocabulary` | vocabulary | ✅ 已建(强度暂固定,待"按内容调") |
-| **L4 Cognition** | 读经 RAG + 四模式路由 + 护栏 | `answer(query, history, memories, time_ctx)` | Index/Client/prompts | ✅ 已建(已接会话+记忆+时间上下文) |
+| **L4 Cognition** | 读经 RAG + 四模式路由 + 护栏 + **工具调用(web_search 查任何事)** | `answer(...)` `_chat_with_tools` | Index/Client/prompts/world | ✅ 已建(会话+记忆+时间+WORLD_SENSE 工具调用) |
 | **L5 Memory** | 短期会话缓冲 + 长期记忆(用户/小羊分开) | `Context.history` `MemoryStore.retrieve/remember_from/recent` | Client/Index(复用向量) | ✅ 已建(短期 Context + 长期向量库跨会话) |
 | **L6 Persona** | 稳定人格 + 跨会话延续 | 注入 system 的人格块(可含记忆摘要) | Memory | 🟡 有静态人格 + 记忆注入,抽象人格块延续待完善 |
 | **L7 Initiative** | 基于记忆+时间主动发起 **+ 仲裁**(生成期噤声已建;**倾听期噤声待建**:`listening` 即置 busy,`LISTEN_MAX_S` 看门狗防卡死) | `maybe_initiate()` `SessionState` `tick()` | Memory/Time | 🟡 主动+生成期仲裁 ✅;倾听期抑制 ⬜(感知层里补) |
@@ -126,7 +126,7 @@ L7 Initiative(定时/事件)读 L5 记忆 + L0 时间 → 生成主动话题
 | **P3 感知/倾听层** | VAD 免提断句 + 倾听状态机 + 半双工 + 本地专注反射 + `listening` 仲裁;`body/audio`+`body/listen` | B0/B3 + L1/L3/L7 |
 | **P4 降级本地脑** | BrainClient 接缝 + `LocalReflexBrain`(经文直查+模板+兜底)+ 共享 `scripture/` 核心 + 连接 failover | B-cog + 共享核心 |
 | M-声音身份 ✅ | `body/sound.py` 程序合成可爱非语言小声音(滑音+FM+颤音,零素材)+ 说话 `VOICE_PITCH` 升调 → 同一小生物;挂主动动作/idle,回复不 blip | B1/B2 + L3 |
-| M-世界感知泛化 | world.py → LLM tool-calling/MCP「查任何事」(开关,大脑本地) | L4 |
+| M-世界感知泛化 ✅ | `world.web_search`(工具)+ `app` 工具调用环 + `client.chat_full`;WORLD_SENSE 开则大脑可上网查任何事(Bing keyless 可插拔),大脑本体仍本地;搜索质量不足处可切 keyed API | L4 |
 | M4 交付分发 | 打包成**别人能下载即用**的本地程序(见 §9),含首次安装向导 | D 层 |
 | M6 身体 | Pi:反射+渲染+活气+行为机,连大脑 | B0–B3 |
 | M7 认知视觉 | VLM 看懂场景 | L2 |
