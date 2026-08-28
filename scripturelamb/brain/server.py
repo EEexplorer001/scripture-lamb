@@ -11,6 +11,8 @@ IDLE_COOLDOWN_S = float(os.environ.get("PROACTIVE_COOLDOWN_S", "180"))
 # 活跃度 0~1(越高越爱主动、越少发呆);主动说话开关(关=只主动做动作,绝不主动说话)。
 ACTIVITY = float(os.environ.get("PROACTIVE_ACTIVITY", "0.3"))
 ALLOW_SPEECH = os.environ.get("PROACTIVE_SPEECH", "1").lower() in ("1", "true", "on", "yes")
+# 单段话上限 / 倾听看门狗:只有 listening 起始却迟迟没等到 audio,过此秒数即解除抑制,主动不被永久卡死。
+LISTEN_MAX_S = float(os.environ.get("LISTEN_MAX_S", "15"))
 
 
 def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, allow_speech):
@@ -62,14 +64,27 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
         # ---- 被动(用户)路径:最高优先级 ----
         try:
             async for raw in ws:
-                state.busy = True                    # 抢占:一置 busy,主动就发不出去了
                 try:
                     msg = protocol.parse_inbound(raw)
+                except Exception as e:
+                    await send_msgs([protocol.error(str(e)), protocol.state("idle")])
+                    continue
+                if msg.get("type") == "listening":   # 控制信号:粘性抑制主动 + 广播,不进 orchestrator
+                    now = time.monotonic()
+                    state.listening = True           # 跨 listening→audio 两条消息持续,别插用户话
+                    state.listen_deadline = now + LISTEN_MAX_S
+                    state.last_activity = now
+                    await send_msgs([protocol.state("listening")])
+                    continue
+                state.busy = True                    # 抢占:一置 busy,主动就发不出去了
+                try:
                     outs = await asyncio.to_thread(orchestrator.handle_inbound, msg, E, verses, ctx)
                 except Exception as e:
                     outs = [protocol.error(str(e)), protocol.state("idle")]
                 await send_msgs(outs)
                 state.last_activity = time.monotonic()
+                if msg.get("type") == "audio":       # 整段话已消费 → 退出倾听
+                    state.listening = False
                 state.busy = False
         finally:
             idle_task.cancel()

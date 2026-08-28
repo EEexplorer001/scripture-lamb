@@ -73,3 +73,18 @@ def test_server_fires_proactive_when_idle(monkeypatch, sample_verses):
         return None
 
     assert asyncio.run(scenario()) == "在吗?想你了。"
+
+
+def test_listening_signal_emits_listening_state(monkeypatch, sample_verses):
+    # 身体上行 listening(人声起始)→ 大脑广播 state("listening"),不进 orchestrator。
+    import websockets
+    from scripturelamb.brain import server, tts as _tts
+    monkeypatch.setattr(_tts, "available", lambda: False)
+
+    async def scenario():
+        async with server.serve(None, sample_verses, host="127.0.0.1", port=8787):
+            async with websockets.connect("ws://127.0.0.1:8787") as ws:
+                await ws.send(json.dumps({"type": "listening"}))
+                return json.loads(await asyncio.wait_for(ws.recv(), 10))
+
+    assert asyncio.run(scenario()) == {"type": "state", "phase": "listening"}

@@ -38,3 +38,10 @@ def test_is_valid():
     assert v.is_valid("warm", "nod") is True
     assert v.is_valid("warm", "backflip") is False
     assert v.is_valid("smug", "nod") is False
+
+
+def test_attentive_listening_emotion():
+    # 倾听专注反射的语义项:身体据此本地渲染"在听你说"
+    assert "attentive" in v.EMOTIONS
+    gesture, intensity, duration = v.style("attentive")
+    assert gesture == "lean_in" and v.is_valid("attentive", gesture)

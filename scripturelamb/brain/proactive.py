@@ -9,9 +9,21 @@ from dataclasses import dataclass
 @dataclass
 class SessionState:
     # 会话单一权威状态(被动路径写,主动路径只读判断)。
-    busy: bool = False
+    busy: bool = False              # 生成/发送一轮回答中
     last_activity: float = 0.0
     last_proactive: float = 0.0
+    # 倾听:用户正在说(VAD 起始到断句之间)。粘性,跨 listening→audio 两条消息。
+    listening: bool = False
+    listen_deadline: float = 0.0    # 死线即看门狗:过了这个点即使没等到 audio 也不再抑制
+
+
+def is_suppressed(state, now):
+    # 主动是否该噤声:生成中,或"正在听你说"(倾听窗口内,死线前)。
+    if state.busy:
+        return True
+    if state.listening and now < state.listen_deadline:
+        return True
+    return False
 
 
 _QUIET = "quiet"
@@ -82,7 +94,8 @@ async def tick(state, *, gen, send, clock, rng, threshold, cooldown,
     保证:不忙/冷却/静默不足 → 不发;生成期间用户开口(busy 变真)→ 弃发(不覆盖被动)。
     """
     now = clock()
-    if not should_act(now, state.last_activity, state.last_proactive, state.busy, threshold, cooldown):
+    if not should_act(now, state.last_activity, state.last_proactive,
+                      is_suppressed(state, now), threshold, cooldown):
         return None
     behavior = choose(rng, activity=activity, allow_speech=allow_speech, avoid=avoid)
     state.last_proactive = now
@@ -94,7 +107,7 @@ async def tick(state, *, gen, send, clock, rng, threshold, cooldown,
         text = await gen(behavior)
         if text is None:
             return None
-    if state.busy:                       # 生成/发送前用户开口 → 弃发(gesture 也让位)
+    if is_suppressed(state, clock()):    # 生成/发送前用户开口或开始说话 → 弃发(gesture 也让位)
         return None
     await send(behavior, t, text)        # gesture 档 text=None
     return behavior
