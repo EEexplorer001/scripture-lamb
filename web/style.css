@@ -14,47 +14,53 @@ body { margin:0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", s
           background:#e8c9a0; color:#6b4e2a; font-size:14px; box-shadow:0 2px 8px rgba(0,0,0,.08); }
 .hidden { display:none; }
 
-/* ---- 脸的静态样式 ---- */
-.wool circle { fill: var(--lamb-wool); stroke:#e7e4de; stroke-width:2; }
-.face { fill: var(--lamb-face); }
-.ear { fill:#efe9df; stroke:#e2dcd0; stroke-width:2; transition: all .4s ease; transform-origin:center; }
-.eye { fill:#3a3730; transition: all .25s ease; transform-origin:center; transform-box: fill-box; }
-.shine { fill:#fff; }
+/* ---- 脸:静态 + 平滑过渡 ---- */
+#lamb { transition: transform .45s cubic-bezier(.34,1.25,.5,1); }       /* 歪头/凑近 */
+.wool circle { fill: url(#woolg); stroke:#e8e5df; stroke-width:1.5; }
+.face { fill: url(#faceg); }
+.ear { fill:#efe9df; stroke:#e2dcd0; stroke-width:2; transform-origin:center; transform-box:fill-box;
+       transition: transform .5s cubic-bezier(.34,1.4,.5,1); }
+.eyes { transition: transform .32s cubic-bezier(.34,1.2,.5,1); }        /* 扫视 saccade */
+.eye { fill:#2f2b25; transform-origin:center; transform-box:fill-box;
+       transition: transform .1s ease, rx .3s ease, ry .12s ease; }
+.shine { fill:#fff; } .shine2 { fill:#fff; opacity:.55; }
+.brow { fill:none; stroke:#c39a78; stroke-width:4; stroke-linecap:round; opacity:0;
+        transform-origin:center; transform-box:fill-box; transition: opacity .35s ease, transform .35s ease; }
 .mouth { fill:none; stroke:#b98a6a; stroke-width:5; stroke-linecap:round; transition: d .3s ease; }
-.cheek { fill:#f4b6b0; opacity:0; transition: opacity .4s ease; }
+.cheek { fill:#f4b6b0; opacity:0; transition: opacity .45s ease; }
 
-/* ---- 眨眼(idle 平静时周期眨)---- */
-@keyframes blink { 0%,92%,100%{ transform: scaleY(1);} 96%{ transform: scaleY(.1);} }
-#lamb.state-idle .eye { animation: blink 5s infinite; }
-/* ---- 呼吸(idle 整脸轻微起伏)---- */
-@keyframes breathe { 0%,100%{ transform: translateY(0) scale(1);} 50%{ transform: translateY(-4px) scale(1.01);} }
-#lamb.state-idle { animation: breathe 4s ease-in-out infinite; }
+/* ---- 有机微动作:眨眼(JS 加 .blinking,含偶发双眨)/ 耳朵抽动(JS 加 .ear-twitch)---- */
+#lamb.blinking .eye { transform: scaleY(.08); }
+#lamb.ear-twitch .ear-r { transform: rotate(-10deg) translateY(-4px); }
+/* 呼吸:整头轻微起伏(常在,才有活气);与歪头分层放 #head 避免 transform 冲突 */
+@keyframes breathe { 0%,100%{ transform: translateY(0) scale(1);} 50%{ transform: translateY(-3px) scale(1.008);} }
+#head { animation: breathe 4.2s ease-in-out infinite; transform-origin:50% 62%; }
 
 /* ---- 状态 ---- */
-/* 倾听:眼睛睁大、耳朵立起、微微前倾 */
-#lamb.state-listening .eye { ry:19px; rx:13px; }
-#lamb.state-listening .ear { transform: translateY(-16px) rotate(0deg); }
-#lamb.state-listening { transform: scale(1.03); }
-/* 思考:眼睛上看 */
-#lamb.state-thinking .eyes { transform: translateY(-5px); }
-#lamb.state-thinking .eye { transform: translateY(-3px); }
-/* 说话:嘴一开一合 */
-@keyframes talk { 0%,100%{ d: path("M146 192 Q160 200 174 192"); } 50%{ d: path("M144 190 Q160 214 176 190"); } }
-#lamb.state-speaking .mouth { animation: talk .28s ease-in-out infinite; }
+#lamb.state-listening .eye { ry:19px; rx:14px; }
+#lamb.state-listening .ear { transform: translateY(-13px) rotate(-4deg); }
+#lamb.state-listening { transform: scale(1.03); }                       /* 凑近听 */
+#lamb.state-thinking .eyes { transform: translate(11px,-7px); }         /* 抬眼斜看,像在想 */
+@keyframes talk { 0%,100%{ d: path("M146 197 Q160 202 174 197"); } 50%{ d: path("M143 194 Q160 217 177 194"); } }
+#lamb.state-speaking .mouth { animation: talk .26s ease-in-out infinite; }
 
-/* ---- 情绪(叠加在状态之上)---- */
-.warm .cheek, .joyful .cheek, .playful .cheek { opacity:.75; }
-.warm .mouth      { d: path("M144 190 Q160 206 176 190"); }
-.joyful .mouth    { d: path("M140 188 Q160 216 180 188"); }
-.joyful .eye      { ry:11px; }                                 /* 眯眼笑 ^^ */
-.curious .eye     { ry:18px; rx:13px; }
-.curious          { transform: rotate(-5deg); }               /* 歪头 */
-.playful .eye-l   { ry:4px; }                                 /* 眨一只眼 */
-.comforting .eye, .calm .eye, .reverent .eye { ry:12px; }     /* 柔和半睁 */
-.comforting .mouth { d: path("M146 193 Q160 200 174 193"); }
-.concerned .mouth  { d: path("M146 198 Q160 190 174 198"); }  /* 微蹙 */
-.thoughtful .mouth { d: path("M148 194 L172 194"); }
-.attentive .eye    { ry:20px; rx:14px; }
+/* ---- 情绪(平滑叠加;歪头作用于 #lamb,不与 #head 呼吸打架)---- */
+.warm .cheek, .joyful .cheek, .playful .cheek { opacity:.7; }
+.warm .mouth      { d: path("M144 195 Q160 209 176 195"); }
+.joyful .mouth    { d: path("M138 192 Q160 221 182 192"); }
+.joyful .eye      { ry:10px; }                                          /* 眯眼笑 ^^ */
+#lamb.curious .eye     { ry:19px; rx:14px; }
+#lamb.curious          { transform: rotate(-5deg); }                    /* 歪头 */
+.curious .brow    { opacity:.65; transform: translateY(-3px); }
+.playful .eye-l   { ry:4px; }                                          /* 挤一只眼 */
+#lamb.playful          { transform: rotate(3deg); }
+.comforting .eye, .calm .eye, .reverent .eye { ry:12px; }              /* 柔和半睁 */
+.comforting .mouth { d: path("M146 197 Q160 203 174 197"); }
+.concerned .mouth  { d: path("M146 202 Q160 194 174 202"); }           /* 微蹙 */
+.concerned .brow   { opacity:.7; }
+.thoughtful .mouth { d: path("M148 198 L172 198"); }
+.thoughtful .eyes  { transform: translate(9px,-5px); }
+.attentive .eye    { ry:20px; rx:15px; }
 
 /* ---- 右:聊天 ---- */
 #side { width:min(42%, 460px); display:flex; flex-direction:column; padding:20px 20px 16px;
