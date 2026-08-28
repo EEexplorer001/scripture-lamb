@@ -1,14 +1,16 @@
-# 文字转语音:优先 piper(跨平台/树莓派),否则回退 macOS 自带 `say`(零安装)。返回 wav 字节。
-# 全程 subprocess 调 CLI,不引任何 Python 音频库(避开 py3.14 兼容风险)。
-import os, shutil, subprocess, tempfile
+# 文字转语音:可切换后端 TTS_BACKEND = edge(高质量神经嗓音,在线) / say(macOS本地) / piper(本地跨平台)。
+# edge 失败(离线等)自动回退本地 say。全程 subprocess/库,不引重型音频依赖。返回音频字节。
+import asyncio, os, shutil, subprocess, tempfile
 
-TTS_BIN   = os.environ.get("PIPER_BIN", "piper")
-TTS_MODEL = os.environ.get("PIPER_MODEL", "")   # piper .onnx 声音模型
-SAY_VOICE = os.environ.get("SAY_VOICE", "Tingting")   # macOS 中文声(缺失则回退默认声)
+TTS_BACKEND = os.environ.get("TTS_BACKEND", "edge")            # edge / say / piper
+EDGE_VOICE  = os.environ.get("EDGE_VOICE", "zh-CN-XiaoxiaoNeural")
+SAY_VOICE   = os.environ.get("SAY_VOICE", "Tingting")
+PIPER_BIN   = os.environ.get("PIPER_BIN", "piper")
+PIPER_MODEL = os.environ.get("PIPER_MODEL", "")
 
 
 def _piper_available():
-    return shutil.which(TTS_BIN) is not None and bool(TTS_MODEL)
+    return shutil.which(PIPER_BIN) is not None and bool(PIPER_MODEL)
 
 
 def _say_available():
@@ -16,6 +18,7 @@ def _say_available():
 
 
 def available():
+    # 本地总有兜底(macOS say);edge 视作可达,失败会回退。
     return _piper_available() or _say_available()
 
 
@@ -28,10 +31,20 @@ def _read_and_cleanup(path):
             os.remove(path)
 
 
+def _edge(text):
+    import edge_tts
+    path = tempfile.mktemp(suffix=".mp3")
+
+    async def run():
+        await edge_tts.Communicate(text, EDGE_VOICE).save(path)
+    asyncio.run(run())                      # 在线程/无循环环境里跑;server 端已 to_thread
+    return _read_and_cleanup(path)
+
+
 def _piper(text):
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         path = f.name
-    subprocess.run([shutil.which(TTS_BIN), "-m", TTS_MODEL, "-f", path],
+    subprocess.run([shutil.which(PIPER_BIN), "-m", PIPER_MODEL, "-f", path],
                    input=text, text=True, capture_output=True, timeout=120)
     return _read_and_cleanup(path)
 
@@ -42,14 +55,26 @@ def _say(text):
     base = ["say", "-o", path, "--data-format=LEI16@16000"]
     subprocess.run(base + (["-v", SAY_VOICE] if SAY_VOICE else []) + [text],
                    capture_output=True, text=True, timeout=60)
-    if not os.path.exists(path) or os.path.getsize(path) == 0:   # 声音无效等 → 退回默认声
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
         subprocess.run(base + [text], capture_output=True, text=True, timeout=60)
     return _read_and_cleanup(path)
 
 
-def synthesize(text):
+def _local(text):
     if _piper_available():
         return _piper(text)
     if _say_available():
         return _say(text)
-    raise RuntimeError("no TTS backend available (piper/say)")
+    raise RuntimeError("no local TTS backend (piper/say)")
+
+
+def synthesize(text):
+    backend = os.environ.get("TTS_BACKEND", TTS_BACKEND)
+    if backend == "edge":
+        try:
+            return _edge(text)              # 高质量;失败(离线)→ 回退本地
+        except Exception:
+            return _local(text)
+    if backend == "piper" and _piper_available():
+        return _piper(text)
+    return _local(text)

@@ -24,6 +24,7 @@ def test_stt_transcribe_raises_when_unavailable(monkeypatch):
 
 
 def test_tts_synthesize_raises_when_no_backend(monkeypatch):
+    monkeypatch.setenv("TTS_BACKEND", "say")          # 锁定本地后端,别走 edge/网络
     monkeypatch.setattr(tts, "_piper_available", lambda: False)
     monkeypatch.setattr(tts, "_say_available", lambda: False)
     try:
@@ -33,8 +34,29 @@ def test_tts_synthesize_raises_when_no_backend(monkeypatch):
         pass
 
 
+def test_tts_edge_backend_used(monkeypatch):
+    # 默认后端 edge:直接用神经嗓音(打桩 _edge,不真联网)
+    monkeypatch.setenv("TTS_BACKEND", "edge")
+    monkeypatch.setattr(tts, "_edge", lambda text: b"MP3DATA")
+    assert tts.synthesize("你好") == b"MP3DATA"
+
+
+def test_tts_edge_falls_back_to_local_on_error(monkeypatch):
+    # edge 挂了(离线等)→ 自动回退本地 say,绝不哑火
+    monkeypatch.setenv("TTS_BACKEND", "edge")
+
+    def boom(text):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(tts, "_edge", boom)
+    monkeypatch.setattr(tts, "_piper_available", lambda: False)
+    monkeypatch.setattr(tts, "_say_available", lambda: True)
+    monkeypatch.setattr(tts, "_say", lambda text: b"WAVFALLBACK")
+    assert tts.synthesize("你好") == b"WAVFALLBACK"
+
+
 def test_tts_say_backend_builds_command(monkeypatch):
     # 无 piper 时走 say:构造 say 命令、返回文件字节(不真调系统,打桩 subprocess)
+    monkeypatch.setenv("TTS_BACKEND", "say")
     monkeypatch.setattr(tts, "_piper_available", lambda: False)
     monkeypatch.setattr(tts, "_say_available", lambda: True)
     calls = []
