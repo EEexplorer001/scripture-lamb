@@ -67,6 +67,41 @@ def _greeting_messages(ctx):
             protocol.state("idle")]
 
 
+def iter_inbound(msg, E, verses, ctx):
+    # 流式版(同步生成器):user_text/audio → thinking → say_delta* → action → say_done → 指令 → idle。
+    # 服务端用线程→队列桥把它接进 asyncio。记忆/情绪/tts 与非流式路径一致。
+    t = msg.get("type")
+    if t == "audio":
+        pcm = base64.b64decode(msg.get("data", ""))
+        text = normalize.to_simplified(stt.transcribe(pcm, msg.get("rate", 16000)))
+        yield protocol.heard(text)                    # 先回显识别文字
+    else:
+        text = normalize.to_simplified(msg.get("text", ""))
+    yield protocol.state("thinking")
+    history = ctx.history()
+    memories = ctx.memory.retrieve(text) if ctx.memory else None
+    cmds = []
+    mode, hits, gen = app.answer_stream(text, E, verses, history=history, memories=memories,
+                                        time_ctx=_world_ctx(), commands=cmds)
+    parts = []
+    for delta in gen:                                 # 逐段增量上屏
+        if delta:
+            parts.append(delta)
+            yield protocol.say_delta(delta)
+    ans = "".join(parts)
+    ctx.add_user(text)
+    ctx.add_assistant(ans)
+    if ctx.memory:
+        ctx.memory.remember_from(text, ans)
+    tag = emotion.derive(mode, text, ans)
+    g = gesture.decide(tag["emotion"])
+    yield protocol.action(tag["emotion"], g, tag["intensity"], tag["duration"])
+    yield protocol.say_done(ans, tts_audio(ans), [h[0] for h in hits])   # 收尾:音频+经文
+    for m in _command_messages(cmds):                 # 语音指令触发的 动作/声音
+        yield m
+    yield protocol.state("idle")
+
+
 def handle_inbound(msg, E, verses, ctx):
     t = msg.get("type")
     if t == "hello":

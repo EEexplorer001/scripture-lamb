@@ -67,6 +67,28 @@ function hideThinking() {
   if (thinkingEl) { thinkingEl.remove(); thinkingEl = null; }
 }
 
+// 流式回复:逐段追加到同一个气泡(textContent 天然转义,安全)
+let streamEl = null;
+function appendStream(text) {
+  if (!streamEl) {
+    streamEl = document.createElement("div");
+    streamEl.className = "bubble lamb";
+    streamEl.innerHTML = '<div class="who">🐑 小羊</div><span class="stream-body"></span>';
+    chat.appendChild(streamEl);
+  }
+  streamEl.querySelector(".stream-body").textContent += text;
+  chat.scrollTop = chat.scrollHeight;
+}
+function finishStream(refs) {
+  if (streamEl && refs && refs.length) {
+    const r = document.createElement("div");
+    r.className = "refs";
+    r.textContent = "📖 " + refs.join("，");
+    streamEl.appendChild(r);
+  }
+  streamEl = null;
+}
+
 function handle(msg) {
   switch (msg.type) {
     case "state":
@@ -77,9 +99,16 @@ function handle(msg) {
     case "action":
       setEmotion(msg.emotion);
       break;
-    case "say":
+    case "say":                                      // 主动/问候(整段)
       hideThinking();
       bubble(msg.text, "lamb", { origin: msg.origin, refs: msg.refs });
+      break;
+    case "say_delta":                                // 流式:逐字追加到"正在说"的气泡
+      hideThinking();
+      appendStream(msg.text);
+      break;
+    case "say_done":                                 // 流式收尾:定稿 + 经文
+      finishStream(msg.refs);
       break;
     case "heard":
       bubble(msg.text, "you", { voice: true });

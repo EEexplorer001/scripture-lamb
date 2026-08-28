@@ -15,6 +15,16 @@ def say(text, audio=None, refs=None, origin="reply"):
     return {"type": "say", "text": text, "audio": audio, "refs": refs or [], "origin": origin}
 
 
+def say_delta(text, origin="reply"):
+    # 流式:一段文本增量(客户端追加到"正在说"的气泡)
+    return {"type": "say_delta", "text": text, "origin": origin}
+
+
+def say_done(text, audio=None, refs=None, origin="reply"):
+    # 流式收尾:全文 + 音频 + 经文(客户端定稿气泡;身体播 audio)
+    return {"type": "say_done", "text": text, "audio": audio, "refs": refs or [], "origin": origin}
+
+
 def error(message):
     return {"type": "error", "message": message}
 

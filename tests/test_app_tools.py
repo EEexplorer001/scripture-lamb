@@ -37,6 +37,30 @@ def test_one_tool_call_executes_then_answers(monkeypatch):
     assert out == "据搜索:约5600点" and n["c"] == 2
 
 
+def test_answer_stream_streams_when_no_tools(monkeypatch, sample_verses):
+    from scripturelamb.brain import commands as cm
+    monkeypatch.setattr(world, "tools_enabled", lambda: False)
+    monkeypatch.setattr(cm, "enabled", lambda: False)
+    monkeypatch.setattr(app.router, "crisis_gate", lambda q: False)
+    monkeypatch.setattr(app.router, "classify", lambda q: "life")
+    monkeypatch.setattr(app.index, "retrieve", lambda q, E, v, k=3: [])
+    monkeypatch.setattr(app, "chat_stream", lambda msgs: iter(["a", "b"]))
+    mode, hits, gen = app.answer_stream("hi", None, sample_verses)
+    assert mode == "life" and list(gen) == ["a", "b"]           # 无工具 → 真流式
+
+
+def test_answer_stream_tools_path_single_chunk(monkeypatch, sample_verses):
+    from scripturelamb.brain import commands as cm
+    monkeypatch.setattr(world, "tools_enabled", lambda: True)   # 工具开
+    monkeypatch.setattr(cm, "enabled", lambda: False)
+    monkeypatch.setattr(app.router, "crisis_gate", lambda q: False)
+    monkeypatch.setattr(app.router, "classify", lambda q: "life")
+    monkeypatch.setattr(app.index, "retrieve", lambda q, E, v, k=3: [])
+    monkeypatch.setattr(app, "_chat_with_tools", lambda msgs, commands=None: "整段答")
+    mode, hits, gen = app.answer_stream("hi", None, sample_verses)
+    assert list(gen) == ["整段答"]                              # 工具路径 → 一次性整段
+
+
 def test_voice_command_collected_and_decoupled(monkeypatch):
     # 语音指令开:模型调 play_sound → 收进 commands 出参(与回复文本解耦),照常给出文本
     from scripturelamb.brain import commands as cm

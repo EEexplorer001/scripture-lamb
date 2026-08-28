@@ -11,6 +11,13 @@ def test_sound_message():
     assert protocol.sound("idle", origin="proactive")["origin"] == "proactive"
 
 
+def test_say_delta_and_done():
+    assert protocol.say_delta("hi") == {"type": "say_delta", "text": "hi", "origin": "reply"}
+    d = protocol.say_done("全文", audio="A", refs=["约翰福音 3:16"])
+    assert d["type"] == "say_done" and d["text"] == "全文" and d["audio"] == "A"
+    assert d["refs"] == ["约翰福音 3:16"]
+
+
 def test_action_message_defaults():
     assert protocol.action("warm", "nod") == {
         "type": "action", "emotion": "warm", "gesture": "nod",

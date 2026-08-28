@@ -41,6 +41,34 @@ def chat_full(messages, tools=None, model=None):
     return post("/api/chat", payload)["message"]
 
 
+def _parse_stream_line(line):
+    # Ollama stream=true 每行一个 JSON:取增量 content 与 done 标志。空/坏行 → (None, False)。
+    line = line.strip()
+    if not line:
+        return None, False
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return None, False
+    return obj.get("message", {}).get("content", ""), bool(obj.get("done"))
+
+
+def chat_stream(messages, model=None):
+    # 流式 chat:逐行读 Ollama,yield 文本增量(边生成边出屏)。
+    payload = {"model": model or CHAT_MODEL, "stream": True, "messages": messages,
+               "options": _options()}
+    req = urllib.request.Request(OLLAMA + "/api/chat",
+                                 data=json.dumps(payload).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        for raw in r:
+            delta, done = _parse_stream_line(raw.decode("utf-8", "ignore"))
+            if delta:
+                yield delta
+            if done:
+                break
+
+
 def embed(texts):
     out = post("/api/embed", {"model": EMBED_MODEL, "input": texts})
     return np.array(out["embeddings"], dtype="float32")

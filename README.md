@@ -58,6 +58,8 @@ CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
 **⚙️ 设置面板**实时改活跃度/主动说话/世界模式/语音指令(热更新,不重启)。开**语音指令**后可对它说
 "发个开心的声音 / 做个点头",大脑经工具调用把动作/声音**解耦触发**(仿 Reachy,非 RL)。
 这套前端**同时就是将来机器人的"屏幕脸"**。设计见 `docs/superpowers/specs/2026-08-28-web-ui-design.md`。
+回复**流式**逐字出现(首字约数秒即到,不再干等整段;`say_delta`/`say_done` 协议)。
+⚠️语音识别(STT)目前仍是整段(whisper-cli 批处理);流式 STT 属后续(需 whisper-stream/分块)。
 **语音**:身体端(`scripturelamb/body/`)用 `sox` 免提采集 + VAD 自动断句(替代死板 5 秒)+ 半双工
 (它说话时静音麦克风防自听);大脑侧 STT 走 whisper.cpp、TTS 默认 edge 神经嗓音(离线自动回退本地 `say`)。
 装好 `sox` / `whisper-cli`(+ 模型 `data/models/ggml-small.bin`)即启用。协议(含 `listening` 信号)见

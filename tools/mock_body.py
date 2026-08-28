@@ -27,13 +27,21 @@ def _show(o):
         who = "🐑主动 " if proactive else ""
         print(f"\n  [{who}表情 {o['emotion']} / 动作 {o['gesture']} / "
               f"强度 {o['intensity']} / 时长 {o['duration']}s]")
-    elif t == "say":
+    elif t == "say":                                   # 主动/问候(整段)
         who = "🐑(主动)" if proactive else "🧠"
         print(f"{who} {o['text']}")
         if o.get("refs"):
             print("   参考:", ", ".join(o["refs"]))
+    elif t == "say_delta":                             # 流式:逐段续打(不换行)
+        print(o["text"], end="", flush=True)
+    elif t == "say_done":                              # 流式收尾:换行 + 经文
+        print()
+        if o.get("refs"):
+            print("   参考:", ", ".join(o["refs"]))
     elif t == "heard":
         print(f"你(语音):{o['text']}")
+    elif t == "state" and o.get("phase") == "thinking":
+        print("🧠 ", end="", flush=True)               # 流式前缀,后续 say_delta 续打
     elif t == "error":
         print(f"⚠️ 出错:{o['message']}")
 
@@ -113,7 +121,7 @@ async def main():
                             await play_muted(sound.synth(o.get("emotion", "curious")))
                         if o.get("type") == "sound":               # 语音指令触发的小声音
                             await play_muted(sound.synth(o.get("name", "calm")))
-                        if o.get("type") == "say" and o.get("audio"):
+                        if o.get("type") in ("say", "say_done") and o.get("audio"):
                             await play_muted(base64.b64decode(o["audio"]))
             except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,
                     ConnectionError, asyncio.CancelledError):
