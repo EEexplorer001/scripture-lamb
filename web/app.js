@@ -2,6 +2,7 @@
 // 音频(采麦/播放)在 Python 身体侧;这里只显示。脸的情绪/状态靠 #lamb 的 class 驱动。
 const WS_PORT = 8801;
 const lamb = document.getElementById("lamb");
+const eyesEl = lamb.querySelector(".eyes");
 const stateLabel = document.getElementById("state-label");
 const chat = document.getElementById("chat");
 const banner = document.getElementById("link-banner");
@@ -20,6 +21,7 @@ function setState(phase) {
   STATES.forEach(s => lamb.classList.remove("state-" + s));
   lamb.classList.add("state-" + (STATES.includes(phase) ? phase : "idle"));
   stateLabel.textContent = phase || "idle";
+  eyesEl.style.transform = "";                       // 清掉扫视内联,让状态 CSS 的眼位生效
 }
 // speaking 是"正在放音"的瞬时态,结束后回落到 idle;单独跟踪避免和情绪打架
 let speaking = false;
@@ -138,6 +140,36 @@ actSlider.addEventListener("input", () => {
 document.getElementById("cfg-speech").addEventListener("change", e => sendConfig({ allow_speech: e.target.checked }));
 document.getElementById("cfg-world").addEventListener("change", e => sendConfig({ world_sense: e.target.checked }));
 document.getElementById("cfg-voice-cmd").addEventListener("change", e => sendConfig({ voice_commands: e.target.checked }));
+
+// ---- 有机微动作:随机眨眼(偶发双眨)+ 扫视 + 耳朵抽动 —— 比纯 CSS 循环自然,是"高质量"的关键 ----
+function blinkOnce(then) {
+  lamb.classList.add("blinking");
+  setTimeout(() => { lamb.classList.remove("blinking"); if (then) setTimeout(then, 110); }, 120);
+}
+(function scheduleBlink() {
+  setTimeout(() => {
+    blinkOnce(Math.random() < 0.25 ? blinkOnce : null);        // 25% 双眨
+    scheduleBlink();
+  }, 2200 + Math.random() * 4200);
+})();
+(function scheduleSaccade() {
+  setTimeout(() => {
+    // 说话/思考时眼位由状态 CSS 控制,不覆盖;仅平静/倾听时做微扫视
+    if (!lamb.classList.contains("state-thinking") && !lamb.classList.contains("state-speaking")) {
+      const x = (Math.random() - 0.5) * 10, y = (Math.random() - 0.5) * 6;
+      eyesEl.style.transform = `translate(${x}px, ${y}px)`;
+      setTimeout(() => { eyesEl.style.transform = ""; }, 700 + Math.random() * 700);   // 回正
+    }
+    scheduleSaccade();
+  }, 1800 + Math.random() * 3600);
+})();
+(function scheduleEarTwitch() {
+  setTimeout(() => {
+    lamb.classList.add("ear-twitch");
+    setTimeout(() => lamb.classList.remove("ear-twitch"), 260);
+    scheduleEarTwitch();
+  }, 6000 + Math.random() * 9000);
+})();
 
 let ws;
 function connect() {
