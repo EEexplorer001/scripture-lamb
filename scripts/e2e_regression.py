@@ -204,8 +204,26 @@ async def s8_proactive_speech_on():
 
 
 async def s9_listening_arbitration():
-    # 倾听期主动被抑制 —— 感知层(P3)才有 listening 信号,本轮占位。
-    return None, "P3 未落地,SKIP(P3 完成后打开)"
+    # 倾听期主动被抑制:发 listening(短阈值+开说话)后,窗口内不应冒出主动 say;
+    # 断因果——没有 P3a 的粘性抑制,主动会在 0.25s 后插话。
+    port = _next_port()
+    got_state = False
+    proactive_says = 0
+    async with _mk_server(port, allow_speech=True, idle_threshold=0.25, idle_cooldown=0.0):
+        async with _connect(port) as ws:
+            await ws.send(json.dumps({"type": "listening"}))
+            end = time.monotonic() + 5.0                  # 倾听窗口内观察 5s
+            while time.monotonic() < end:
+                try:
+                    o = json.loads(await asyncio.wait_for(ws.recv(), end - time.monotonic()))
+                except asyncio.TimeoutError:
+                    break
+                if o.get("type") == "state" and o.get("phase") == "listening":
+                    got_state = True
+                if o.get("type") == "say" and o.get("origin") == "proactive":
+                    proactive_says += 1
+    ok = got_state and proactive_says == 0
+    return ok, f"state(listening)={got_state} 倾听期主动说话={proactive_says}(应=0,窗口5s)"
 
 
 SCENARIOS = [

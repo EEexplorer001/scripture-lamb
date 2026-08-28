@@ -167,3 +167,63 @@ def test_tick_gen_none_no_send():
         sent.append(text)
     assert _tick(_idle(), "check_in", gen=gen, send=send) is None
     assert sent == []
+
+
+# ---- 倾听期抑制(粘性倾听 + 死线即看门狗)----
+
+def test_is_suppressed_truth_table():
+    st = SessionState()
+    assert proactive.is_suppressed(st, 1000.0) is False          # 空闲
+    st.busy = True
+    assert proactive.is_suppressed(st, 1000.0) is True           # 生成中
+    st.busy = False
+    st.listening = True
+    st.listen_deadline = 1010.0
+    assert proactive.is_suppressed(st, 1000.0) is True           # 倾听窗口内
+    assert proactive.is_suppressed(st, 1010.0) is False          # 死线到 → 看门狗放行
+    assert proactive.is_suppressed(st, 1020.0) is False          # 过死线不再卡死
+
+
+def test_tick_suppressed_during_listening():
+    sent = []
+
+    async def gen(b):
+        raise AssertionError("倾听期不该生成")
+
+    async def send(b, t, text):
+        sent.append(text)
+    st = _idle()
+    st.listening = True
+    st.listen_deadline = 1010.0                                  # now=1000,窗口内
+    assert _tick(st, "recall", gen=gen, send=send) is None
+    assert sent == []
+
+
+def test_tick_fires_after_listen_deadline():
+    sent = []
+
+    async def gen(b):
+        return f"话:{b}"
+
+    async def send(b, t, text):
+        sent.append((b, t, text))
+    st = _idle()
+    st.listening = True
+    st.listen_deadline = 990.0                                   # now=1000,已过死线
+    assert _tick(st, "recall", gen=gen, send=send) == "recall"   # 看门狗放行,正常发
+    assert sent == [("recall", "speak", "话:recall")]
+
+
+def test_tick_preempted_by_listening_during_generation():
+    sent = []
+    st = _idle()
+
+    async def gen(b):
+        st.listening = True                                     # 生成中用户开口(倾听起始)
+        st.listen_deadline = 1010.0
+        return "本不该发的话"
+
+    async def send(b, t, text):
+        sent.append(text)
+    assert _tick(st, "recall", gen=gen, send=send) is None      # 发送前复检 → 弃发
+    assert sent == []

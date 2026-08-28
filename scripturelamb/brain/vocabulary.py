@@ -8,6 +8,7 @@
 EMOTIONS = {
     "warm", "joyful", "curious", "thoughtful",
     "comforting", "reverent", "playful", "concerned", "calm",
+    "attentive",                       # 倾听你说话时的专注神情(身体本地渲染)
 }
 
 # 动作(头/身/天线等的命名动作;具体怎么演由身体端决定)
@@ -29,6 +30,7 @@ EMOTION_STYLE = {
     "comforting": ("lean_in",     0.85, 2.5),
     "concerned":  ("lean_in",     0.8,  2.0),
     "calm":       ("settle",      0.3,  1.5),
+    "attentive":  ("lean_in",     0.5,  2.0),   # 微微前倾、专注地听
 }
 
 # 每种应答模式的默认情绪(内容无明显线索时用)

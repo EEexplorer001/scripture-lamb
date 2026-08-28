@@ -1,23 +1,16 @@
 #!/usr/bin/env python3
-# 模拟身体:后台协程持续接收并显示(被动回答 + 随时推来的主动消息),前台读键盘输入。
-import asyncio, base64, json, os, subprocess, sys, tempfile
-import websockets
+# 模拟身体:免提续听(VAD 自动断句,不用按键)+ 半双工 + 起始本地反射;并发接收下行。
+# 麦克风/播放/VAD 都走 scripturelamb.body(将来 Pi 身体复用同一套,只换音频后端)。
+import asyncio, base64, json, os, sys
 
-REC_SECONDS = int(os.environ.get("REC_SECONDS", "5"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根入 path
+
+import websockets
+from scripturelamb.body import audio
+from scripturelamb.body.listen import HalfDuplex, listen_loop
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8799"
-
-
-def _play(audio_b64):
-    # 收到语音就用 afplay 非阻塞播放(macOS 自带)
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            f.write(base64.b64decode(audio_b64))
-            path = f.name
-        subprocess.Popen(["afplay", path],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception:
-        pass
+MAX = 32 * 1024 * 1024
 
 
 def _show(o):
@@ -32,58 +25,68 @@ def _show(o):
         print(f"{who} {o['text']}")
         if o.get("refs"):
             print("   参考:", ", ".join(o["refs"]))
-        if o.get("audio"):
-            _play(o["audio"])          # 有语音就出声
-        print("你:", end="", flush=True)
     elif t == "heard":
-        print(f"你(语音):{o['text']}")       # 识别到的语音文字,立刻回显
+        print(f"你(语音):{o['text']}")             # 识别到的语音文字
+    elif t == "state" and o.get("phase") == "listening":
+        pass                                          # 起始本地反射已在 on_start 打印
     elif t == "error":
         print(f"⚠️ 出错:{o['message']}")
 
 
 async def main():
-    async with websockets.connect(URL, max_size=32 * 1024 * 1024) as ws:
-        await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker"]}))
-        print("已连大脑(它可能会在你静默时主动开口)。输入问题(:q 退出)")
+    async with websockets.connect(URL, max_size=MAX) as ws:
+        await ws.send(json.dumps({"type": "hello", "caps": ["screen", "speaker", "mic"]}))
+        hd = HalfDuplex()
+        send_lock = asyncio.Lock()
+
+        async def send(o):
+            async with send_lock:
+                await ws.send(json.dumps(o))
 
         async def receiver():
             try:
                 async for raw in ws:
-                    _show(json.loads(raw))
+                    o = json.loads(raw)
+                    _show(o)
+                    if o.get("type") == "say" and o.get("audio"):
+                        hd.mute()                     # 半双工:说话时静音麦克风,防自听
+                        try:
+                            await audio.play(base64.b64decode(o["audio"]))
+                        finally:
+                            hd.unmute()
             except (websockets.ConnectionClosed, asyncio.CancelledError):
                 pass
+
+        async def listener():
+            if not audio.available():
+                print("(sox 不可用 → 免提关闭,请打字。装 sox 后可语音。)")
+                return
+
+            async def send_listening():
+                await send({"type": "listening"})
+
+            async def send_audio(wav):
+                await send({"type": "audio", "format": "wav", "rate": audio.RATE,
+                            "data": base64.b64encode(wav).decode("ascii")})
+
+            await listen_loop(record=audio.record_utterance,
+                              send_listening=send_listening, send_audio=send_audio,
+                              halfduplex=hd, on_start=lambda: print("\n👂 在听…", flush=True))
+
         recv_task = asyncio.create_task(receiver())
+        listen_task = asyncio.create_task(listener())
+        print("已连大脑。直接说话即可(免提,自动断句);也能打字。:q 退出。")
         loop = asyncio.get_event_loop()
         try:
             while True:
-                q = await loop.run_in_executor(None, input, "\n你(直接打字,或 /v 语音说话):")
+                q = await loop.run_in_executor(None, input, "\n你(说话或打字):")
                 if q.strip() in (":q", "quit", "exit"):
                     break
-                if q.strip() == "/v":
-                    await _record_and_send(ws)
-                    continue
-                await ws.send(json.dumps({"type": "user_text", "text": q}))
+                if q.strip():
+                    await send({"type": "user_text", "text": q.strip()})
         finally:
             recv_task.cancel()
-
-
-async def _record_and_send(ws):
-    # 用 sox 从麦克风录一段(固定时长),作为 audio 消息上传(首次会弹麦克风授权)
-    print(f"🎤 录音 {REC_SECONDS} 秒,请说话…", flush=True)
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-        path = f.name
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "sox", "-d", "-r", "16000", "-c", "1", "-b", "16", path, "trim", "0", str(REC_SECONDS),
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        await proc.wait()
-        with open(path, "rb") as fp:
-            data = base64.b64encode(fp.read()).decode("ascii")
-        await ws.send(json.dumps({"type": "audio", "format": "wav", "data": data}))
-        print("已发送,识别中…")
-    finally:
-        if os.path.exists(path):
-            os.remove(path)
+            listen_task.cancel()
 
 
 if __name__ == "__main__":
