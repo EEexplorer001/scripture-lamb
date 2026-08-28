@@ -51,15 +51,32 @@ function escapeHtml(s) {
   return (s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 }
 
+// #4 思考中占位气泡
+let thinkingEl = null;
+function showThinking() {
+  if (thinkingEl) return;
+  thinkingEl = document.createElement("div");
+  thinkingEl.className = "bubble lamb thinking";
+  thinkingEl.innerHTML = '正在思考中<span class="dots"><span>.</span><span>.</span><span>.</span></span>';
+  chat.appendChild(thinkingEl);
+  chat.scrollTop = chat.scrollHeight;
+}
+function hideThinking() {
+  if (thinkingEl) { thinkingEl.remove(); thinkingEl = null; }
+}
+
 function handle(msg) {
   switch (msg.type) {
     case "state":
       if (!speaking) setState(msg.phase);            // 说话中不被 idle/thinking 打断
+      if (msg.phase === "thinking") showThinking();
+      else if (msg.phase === "idle") hideThinking();
       break;
     case "action":
       setEmotion(msg.emotion);
       break;
     case "say":
+      hideThinking();
       bubble(msg.text, "lamb", { origin: msg.origin, refs: msg.refs });
       break;
     case "heard":
@@ -77,10 +94,33 @@ function handle(msg) {
         setSpeaking(msg.on);
       } else if (msg.event === "sound") {
         setEmotion(msg.emotion);                      // 小声音时闪一下对应情绪
+      } else if (msg.event === "config") {
+        setToggle(btnMic, "mic", msg.mic);
+        setToggle(btnAudio, "audio", msg.audio);
       }
       break;
   }
 }
+
+// #2 麦克风 / 音频 开关(身体控制)
+const btnMic = document.getElementById("btn-mic");
+const btnAudio = document.getElementById("btn-audio");
+function setToggle(btn, key, on) {
+  btn.classList.toggle("on", on);
+  btn.classList.toggle("off", !on);
+  const label = key === "mic" ? "🎤 麦克风" : "🔊 音频";
+  btn.textContent = `${label} ${on ? "开" : "关"}`;
+  btn.dataset.on = on ? "1" : "0";
+}
+function wireToggle(btn, key) {
+  btn.addEventListener("click", () => {
+    const on = btn.dataset.on !== "1";
+    setToggle(btn, key, on);
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "control", key, on }));
+  });
+}
+wireToggle(btnMic, "mic");
+wireToggle(btnAudio, "audio");
 
 let ws;
 function connect() {

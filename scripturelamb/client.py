@@ -8,6 +8,13 @@ EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3")
 # 显式设上下文窗口:Ollama 默认按显存档给(我们机器实测仅 4096),会静默截断历史/记忆。
 # 调高以容纳会话历史 + 注入的长期记忆(代价:KV 缓存吃显存)。
 NUM_CTX     = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
+# 采样:提高多样性(同问题不再总是同一答案)。不设固定 seed → 每次随机。
+TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.9"))
+TOP_P       = float(os.environ.get("TOP_P", "0.95"))
+
+
+def _options():
+    return {"num_ctx": NUM_CTX, "temperature": TEMPERATURE, "top_p": TOP_P}
 
 
 def post(path, payload):
@@ -21,14 +28,14 @@ def post(path, payload):
 def chat(messages, model=None):
     resp = post("/api/chat", {"model": model or CHAT_MODEL,
                               "stream": False, "messages": messages,
-                              "options": {"num_ctx": NUM_CTX}})
+                              "options": _options()})
     return resp["message"]["content"]
 
 
 def chat_full(messages, tools=None, model=None):
     # 返回完整 message dict(含 content 与 tool_calls),供工具调用环用。tools=None 时不带 tools 字段。
     payload = {"model": model or CHAT_MODEL, "stream": False, "messages": messages,
-               "options": {"num_ctx": NUM_CTX}}
+               "options": _options()}
     if tools:
         payload["tools"] = tools
     return post("/api/chat", payload)["message"]
