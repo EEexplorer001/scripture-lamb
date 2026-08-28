@@ -65,7 +65,7 @@
 | 层 | 职责 | 现状 |
 |---|---|---|
 | **B0 反射** | 麦克风采集 · **VAD 断句** · 半双工静音 · 扬声器播放 · 唤醒(后)/人脸追踪/电机实时控制。音频后端可插拔(Mac `sox`/`afplay` → Pi `arecord`/`aplay`) | 🟡 mock_body(Mac)先行,`body/audio` 抽后端 |
-| **B1 渲染** | 语义名→具体轨迹角度(逆运动学);**倾听专注反射本地渲染**(不等大脑) | ⬜ M6(用 Reachy 复用其库,或自建/Marionette 录) |
+| **B1 渲染** | 语义名→具体轨迹角度(逆运动学);**倾听专注反射本地渲染**(不等大脑);**声音身份**(`body/sound.py` 情绪→合成小声音) | 🟡 声音身份 ✅;动作轨迹 ⬜ M6(用 Reachy 复用其库,或自建/Marionette 录) |
 | **B2 活气** | idle 呼吸+抖动+噪声+宏观 fidget | ⬜ M6(**防死板的关键,住这里,不在大脑**) |
 | **B3 行为机** | 状态机 idle/listening/thinking/speaking/reacting;**本地驱动 idle→listening→(上行)转移**;经 BrainClient 接缝路由到远程/降级脑 | 🟡 感知层里建 |
 | **B-cog 降级认知** | 连不上主脑时的**本地初级交流**:①经文直查(parse_refs + 缓存索引,无需 7B)②模板问候/安慰/回执 ③优雅兜底("我先陪着你")。**BrainClient**:`RemoteBrain`(WiFi)/`LocalReflexBrain`(本地),连接监控自动 failover。可选身体侧 tiny LLM(qwen2.5:0.5b)留后续。 | ✅ `body/reflex_brain`+`body/brain_client`(Failover+LocalBrainAdapter);离线 demo 验过(念经文/问候/兜底/本地出声)。共享 `scripture/core` 抽出。Pi 侧本地 TTS(espeak/piper)留后续 |
@@ -125,7 +125,7 @@ L7 Initiative(定时/事件)读 L5 记忆 + L0 时间 → 生成主动话题
 | **P2 E2E 回归基线** | 动手前先给现有全部流程钉真·端到端回归(真 Ollama+WebSocket+音频,断因果链非只判 200) | D 层验证 |
 | **P3 感知/倾听层** | VAD 免提断句 + 倾听状态机 + 半双工 + 本地专注反射 + `listening` 仲裁;`body/audio`+`body/listen` | B0/B3 + L1/L3/L7 |
 | **P4 降级本地脑** | BrainClient 接缝 + `LocalReflexBrain`(经文直查+模板+兜底)+ 共享 `scripture/` 核心 + 连接 failover | B-cog + 共享核心 |
-| M-声音身份 | 机器人自己的非语言小噪声/情绪音效库(仿 Reachy emotions-library),挂到状态 | B1/B2 |
+| M-声音身份 ✅ | `body/sound.py` 程序合成可爱非语言小声音(滑音+FM+颤音,零素材)+ 说话 `VOICE_PITCH` 升调 → 同一小生物;挂主动动作/idle,回复不 blip | B1/B2 + L3 |
 | M-世界感知泛化 | world.py → LLM tool-calling/MCP「查任何事」(开关,大脑本地) | L4 |
 | M4 交付分发 | 打包成**别人能下载即用**的本地程序(见 §9),含首次安装向导 | D 层 |
 | M6 身体 | Pi:反射+渲染+活气+行为机,连大脑 | B0–B3 |

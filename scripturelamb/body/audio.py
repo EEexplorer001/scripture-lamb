@@ -27,12 +27,14 @@ def play_cmd(path):
     return [PLAY_BIN, path]
 
 
-async def record_utterance(on_start=None, max_s=15.0, rate=RATE):
-    # 录一段话:阻塞到 VAD 断句(或 max_s 看门狗)。检测到起始时回调 on_start(用于发 listening + 本地反射)。
-    # 返回 WAV 字节;太短(没真说话)→ None。
+async def record_utterance(on_start=None, max_s=15.0, rate=RATE, abort=None):
+    # 录一段话:阻塞到 VAD 断句(或 max_s 看门狗)。检测到起始时回调 on_start(发 listening + 本地反射)。
+    # abort():录制中返回真 → 立即中止并返回 None(半双工:机器人一开口/放音就停止采集,防自听)。
+    # 返回 WAV 字节;太短(没真说话)或被中止 → None。
     path = tempfile.mktemp(suffix=".wav")
     proc = await asyncio.create_subprocess_exec(
         *record_cmd(path, rate), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    aborted = {"v": False}
 
     async def watch_onset():
         # sox 起录后才往文件写样本(前导静默被裁)→ 文件涨过阈值即"人声起始"。
@@ -46,18 +48,31 @@ async def record_utterance(on_start=None, max_s=15.0, rate=RATE):
             except OSError:
                 pass
 
+    async def watch_abort():
+        while abort:
+            await asyncio.sleep(0.05)
+            if abort():
+                aborted["v"] = True
+                proc.kill()
+                return
+
     onset = asyncio.create_task(watch_onset())
+    aborter = asyncio.create_task(watch_abort()) if abort else None
     try:
         await asyncio.wait_for(proc.wait(), timeout=max_s)
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()
     onset.cancel()
+    if aborter:
+        aborter.cancel()
     try:
         data = open(path, "rb").read() if os.path.exists(path) else b""
     finally:
         if os.path.exists(path):
             os.remove(path)
+    if aborted["v"]:
+        return None                                   # 被自身放音中止 → 不当输入
     return data if len(data) > 2000 else None
 
 
