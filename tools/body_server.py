@@ -42,7 +42,7 @@ async def main():
     verses = load_bible()
     reflex = LocalReflexBrain(verses)
     hd = HalfDuplex()
-    st = {"ws": None, "running": True}
+    st = {"ws": None, "running": True, "mic_on": True, "audio_on": True}
     browsers = set()
 
     async def to_browser(obj):
@@ -59,6 +59,8 @@ async def main():
         to_browser({"type": "body", "event": "link", "online": up})))
 
     async def play_muted(audio_bytes):
+        if not st["audio_on"]:                 # 音频输出关:静默(不放、不阻塞、不动嘴)
+            return
         hd.mute()
         await to_browser({"type": "body", "event": "speaking", "on": True})
         try:
@@ -126,7 +128,11 @@ async def main():
             await asyncio.sleep(RETRY_S)
 
     async def record(on_start=None):
-        return await audio.record_utterance(on_start=on_start, abort=lambda: hd.muted)
+        if not st["mic_on"]:                   # 麦克风关:不采集
+            await asyncio.sleep(0.2)
+            return None
+        return await audio.record_utterance(
+            on_start=on_start, abort=lambda: hd.muted or not st["mic_on"])
 
     async def listener():
         if not audio.available():
@@ -145,11 +151,17 @@ async def main():
 
     async def browser_handler(ws):
         browsers.add(ws)
+        # 连上即告知当前开关状态,让页面按钮反映真实值
+        await ws.send(json.dumps({"type": "body", "event": "config",
+                                  "mic": st["mic_on"], "audio": st["audio_on"]}))
         try:
             async for raw in ws:
                 msg = json.loads(raw)
-                if msg.get("type") == "user_text" and msg.get("text"):
+                t = msg.get("type")
+                if t == "user_text" and msg.get("text"):
                     await on_text(msg["text"])
+                elif t == "control" and msg.get("key") in ("mic", "audio"):
+                    st[msg["key"] + "_on"] = bool(msg.get("on"))   # 身体控制,不涉大脑
         except websockets.ConnectionClosed:
             pass
         finally:

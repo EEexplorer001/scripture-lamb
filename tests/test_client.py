@@ -24,6 +24,19 @@ def test_chat_sends_num_ctx(monkeypatch):
     assert sent["p"]["options"]["num_ctx"] == client.NUM_CTX
 
 
+def test_chat_sends_sampling_params(monkeypatch):
+    sent = {}
+
+    def fake_post(path, payload):
+        sent["p"] = payload
+        return {"message": {"content": "x"}}
+    monkeypatch.setattr(client, "post", fake_post)
+    client.chat([{"role": "user", "content": "hi"}])
+    opts = sent["p"]["options"]
+    assert opts["temperature"] == client.TEMPERATURE and opts["top_p"] == client.TOP_P
+    assert "seed" not in opts                          # 不固定 seed → 每次随机
+
+
 def test_chat_full_returns_message_with_tool_calls(monkeypatch):
     tc = [{"function": {"name": "web_search", "arguments": {"query": "标普500"}}}]
 
