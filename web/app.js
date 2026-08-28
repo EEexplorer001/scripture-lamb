@@ -82,6 +82,9 @@ function handle(msg) {
     case "heard":
       bubble(msg.text, "you", { voice: true });
       break;
+    case "sound":                                    // 语音指令触发的小声音:脸闪对应情绪(声由身体放)
+      setEmotion(msg.name);
+      break;
     case "error":
       bubble("⚠️ " + msg.message, "lamb");
       break;
@@ -121,6 +124,20 @@ function wireToggle(btn, key) {
 }
 wireToggle(btnMic, "mic");
 wireToggle(btnAudio, "audio");
+
+// #1 运行时配置(活跃度/主动说话/世界模式/语音指令)→ config → body 转发大脑,热更新
+function sendConfig(obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ type: "config" }, obj)));
+}
+const actSlider = document.getElementById("cfg-activity");
+const actVal = document.getElementById("cfg-activity-val");
+actSlider.addEventListener("input", () => {
+  actVal.textContent = actSlider.value;
+  sendConfig({ activity: parseFloat(actSlider.value) });
+});
+document.getElementById("cfg-speech").addEventListener("change", e => sendConfig({ allow_speech: e.target.checked }));
+document.getElementById("cfg-world").addEventListener("change", e => sendConfig({ world_sense: e.target.checked }));
+document.getElementById("cfg-voice-cmd").addEventListener("change", e => sendConfig({ voice_commands: e.target.checked }));
 
 let ws;
 function connect() {

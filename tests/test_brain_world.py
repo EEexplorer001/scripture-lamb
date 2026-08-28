@@ -27,6 +27,20 @@ def test_enabled_flag(monkeypatch):
     assert world.enabled() is False
 
 
+def test_runtime_override_beats_env(monkeypatch):
+    # 页面运行时开关优先于 env(热更新);None 时回退 env
+    monkeypatch.setenv("WORLD_SENSE", "0")
+    try:
+        world.set_runtime(True)
+        assert world.enabled() is True and world.tools_enabled() is True
+        world.set_runtime(False)
+        assert world.enabled() is False
+        world.set_runtime(None)                 # 回退 env(=0)
+        assert world.enabled() is False
+    finally:
+        world.set_runtime(None)                 # 复位,别泄漏到其它测试
+
+
 # ---- 上网搜索(工具调用)----
 
 _BING_HTML = '''

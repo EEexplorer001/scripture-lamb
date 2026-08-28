@@ -12,11 +12,24 @@ def _world_ctx():
     return f"{t};天气:{w}" if w else t
 
 
+def _command_messages(cmds):
+    # 语音指令(play_sound/do_gesture)→ 下行(sound / 纯动作 action)。与回复的情绪 action 分开、解耦。
+    out = []
+    for c in cmds:
+        if c.get("kind") == "sound":
+            out.append(protocol.sound(c["name"], origin="command"))
+        elif c.get("kind") == "gesture":
+            _, i, d = vocabulary.style("calm")   # 纯动作:中性情绪 + 指定手势
+            out.append(protocol.action("calm", c["gesture"], i, d, origin="command"))
+    return out
+
+
 def _answer_to_messages(text, E, verses, ctx):
     history = ctx.history()                       # 仅上文(不含当前这句)
     memories = ctx.memory.retrieve(text) if ctx.memory else None   # 长期记忆检索
+    cmds = []                                     # 语音指令出参(动作/声音),与语音解耦
     ans, mode, hits = app.answer(text, E, verses, history=history, memories=memories,
-                                 time_ctx=_world_ctx())
+                                 time_ctx=_world_ctx(), commands=cmds)
     ctx.add_user(text)                            # 记录本轮
     ctx.add_assistant(ans)
     if ctx.memory:
@@ -27,7 +40,7 @@ def _answer_to_messages(text, E, verses, ctx):
     return [
         protocol.action(tag["emotion"], g, tag["intensity"], tag["duration"]),
         protocol.say(ans, tts_audio(ans), refs),
-    ]
+    ] + _command_messages(cmds)
 
 
 def tts_audio(text):

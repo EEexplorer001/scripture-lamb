@@ -111,11 +111,15 @@ async def main():
                     failover.mark_up()
                     async for raw in ws:
                         o = json.loads(raw)
-                        await to_browser(o)                    # 原样转给浏览器渲染
+                        # 转浏览器显示:say 去掉 audio(浏览器不放音,Python 放;避免大帧超 WS 上限)
+                        disp = {k: v for k, v in o.items() if k != "audio"} if o.get("type") == "say" else o
+                        await to_browser(disp)
                         if o.get("type") == "action" and o.get("origin") == "proactive":
                             await to_browser({"type": "body", "event": "sound",
                                               "emotion": o.get("emotion", "curious")})
                             await play_muted(sound.synth(o.get("emotion", "curious")))
+                        if o.get("type") == "sound":                # 语音指令触发的小声音
+                            await play_muted(sound.synth(o.get("name", "calm")))
                         if o.get("type") == "say" and o.get("audio"):
                             await play_muted(base64.b64decode(o["audio"]))
             except (OSError, websockets.ConnectionClosed, websockets.InvalidHandshake,
@@ -162,6 +166,8 @@ async def main():
                     await on_text(msg["text"])
                 elif t == "control" and msg.get("key") in ("mic", "audio"):
                     st[msg["key"] + "_on"] = bool(msg.get("on"))   # 身体控制,不涉大脑
+                elif t == "config" and st["ws"]:                   # 活跃度/主动说话/世界/语音指令 → 转大脑
+                    await st["ws"].send(json.dumps(msg))
         except websockets.ConnectionClosed:
             pass
         finally:
@@ -171,7 +177,7 @@ async def main():
     print(f"🐑 小羊界面就绪 → 浏览器打开 http://127.0.0.1:{HTTP_PORT}", flush=True)
     tasks = [asyncio.create_task(t) for t in (connector(), listener(), idle_noise())]
     try:
-        async with websockets.serve(browser_handler, "127.0.0.1", WS_PORT):
+        async with websockets.serve(browser_handler, "127.0.0.1", WS_PORT, max_size=MAX):
             await asyncio.Future()
     finally:
         st["running"] = False

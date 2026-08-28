@@ -60,6 +60,15 @@ body { margin:0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", s
 #side { width:min(42%, 460px); display:flex; flex-direction:column; padding:20px 20px 16px;
         background:#fff; border-left:1px solid #eee; }
 #side h1 { margin:0 0 12px; font-size:20px; }
+/* ---- 设置面板 ---- */
+#settings { margin-bottom:12px; font-size:14px; background:#faf8f4; border:1px solid #eee;
+            border-radius:10px; padding:6px 12px; }
+#settings summary { cursor:pointer; color:#6a655c; user-select:none; }
+#settings .cfg-row { display:flex; align-items:center; gap:8px; margin:10px 2px; color:#5a554c; }
+#settings input[type=range] { flex:1; accent-color:var(--accent); }
+#settings input[type=checkbox] { accent-color:var(--accent); width:16px; height:16px; }
+#cfg-activity-val { width:26px; text-align:right; color:#8a857b; }
+
 #chat { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
 .bubble { max-width:85%; padding:10px 13px; border-radius:14px; line-height:1.5; font-size:15px;
           white-space:pre-wrap; word-break:break-word; }

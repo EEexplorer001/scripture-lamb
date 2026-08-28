@@ -19,7 +19,16 @@ _WCODE = {
 }
 
 
+_RUNTIME = {"on": None}          # 运行时覆盖:None=用 env;True/False=页面实时改(热更新)
+
+
+def set_runtime(on):
+    _RUNTIME["on"] = None if on is None else bool(on)
+
+
 def enabled():
+    if _RUNTIME["on"] is not None:               # 页面设过 → 以运行时为准
+        return _RUNTIME["on"]
     return os.environ.get("WORLD_SENSE", "0").lower() in ("1", "true", "on", "yes")
 
 
