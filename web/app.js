@@ -146,9 +146,9 @@ function handle(msg) {
       bubble(msg.text, "you", { voice: true });
       setState("thinking"); showThinking();          // 语音识别后立刻进思考态(#9)
       break;
-    case "sound":                                    // 语音指令触发的小声音:脸闪对应情绪(声由身体放)
+    case "sound":                                    // 命令/主动的小声音:脸闪对应情绪(声由身体放),与动作分开记
       setEmotion(msg.name);
-      logLine(`🐑 声音:${msg.name}`);                 // 声音日志(#5)
+      logLine(`🐑 声音:${EMO_LABEL[msg.name] || msg.name}`);   // 声音日志(#5),和"🐑 动作"各记各的,解耦可见
       break;
     case "error":
       bubble("⚠️ " + msg.message, "lamb");

@@ -2,7 +2,7 @@
 import urllib.error
 from .client import chat, chat_full, chat_stream
 from . import router, index, prompts
-from .brain import world, commands as commands_mod
+from .brain import world, commands as commands_mod, command_intent
 
 
 # 全局表达要求:简短 + 只在相关时引经文(修 #3 啰嗦、#11 乱塞无关经文)
@@ -16,12 +16,6 @@ _TOOL_HINT_USER = ("\n\n(若这需要实时/外部数据、或你不确定,请**
                    "别凭记忆编数字。**只根据工具返回的真实结果作答**;"
                    "禁止输出'再次调用/稍等我回来/[查询结果]'这类话;真查不到就直接说没查到,别编。)")
 
-# 动作/声音指令场景:必调工具 + 做完极简回应(修 #1 啰嗦、#4 "发个声音"不调工具)
-_CMD_HINT = ("\n\n【动作/声音指令】用户说'做个动作'就调 do_gesture;说'发个声音/叫一声/哼一个'"
-             "就**必须调 play_sound**(没指定情绪就 name='random')。调用后只需极简回应"
-             "(如'好~'),绝不长篇大论。")
-
-
 def _with_tool_hint(messages):
     # 提示模型用 web_search。system 设背景 + user 尾部下决定性指令(否则 7B 常自答"没有实时数据"不调工具)。
     msgs = [dict(m) for m in messages]
@@ -34,26 +28,13 @@ def _with_tool_hint(messages):
     return msgs
 
 
-def _with_cmd_hint(messages):
-    msgs = [dict(m) for m in messages]
-    if msgs and msgs[0].get("role") == "system":
-        msgs[0]["content"] = msgs[0]["content"] + _CMD_HINT
-    return msgs
-
-
-def _chat_with_tools(messages, max_rounds=3, commands=None):
-    # 工具环:web_search(world_sense 开)查实时信息 + 表达指令(语音指令开)play_sound/do_gesture。
-    # 两者都关 → 纯本地 chat(默认路径,单测不受影响)。指令被调 → 追加到 commands 出参(与语音解耦)。
-    use_web = world.tools_enabled()
-    use_cmd = commands_mod.enabled()
-    if not use_web and not use_cmd:
+def _chat_with_tools(messages, max_rounds=3):
+    # 工具环:仅 web_search(world_sense 开时,查实时/外部信息)。关 → 纯本地 chat(默认路径)。
+    # 动作/声音命令不在这里——它们走 command_intent 确定性识别(不赌 7B 工具调用)。
+    if not world.tools_enabled():
         return chat(messages)
-    tools = (list(commands_mod.COMMAND_TOOLS) if use_cmd else []) + \
-            ([world.WEB_SEARCH_TOOL] if use_web else [])
-    if use_web:
-        messages = _with_tool_hint(messages)       # 搜索需提示;指令工具靠用户明确要求触发
-    if use_cmd:
-        messages = _with_cmd_hint(messages)        # 做动作/发声后极简回应(#1)
+    messages = _with_tool_hint(messages)
+    tools = [world.WEB_SEARCH_TOOL]
     for _ in range(max_rounds):
         msg = chat_full(messages, tools=tools)
         calls = msg.get("tool_calls")
@@ -63,15 +44,20 @@ def _chat_with_tools(messages, max_rounds=3, commands=None):
         for c in calls:
             fn = c.get("function", {})
             nm, a = fn.get("name", ""), fn.get("arguments", {})
-            if nm in commands_mod.COMMAND_NAMES:
-                cmd = commands_mod.run_command(nm, a)
-                if cmd is not None and commands is not None:
-                    commands.append(cmd)           # 收集指令,交 orchestrator 变下行
-                result = "已执行"
-            else:
-                result = world.run_tool(nm, a)
+            result = world.run_tool(nm, a)
             messages.append({"role": "tool", "content": result})
     return chat_full(messages).get("content", "") or chat(messages)   # 超轮:收尾纯答
+
+
+def _detect_command(query, commands):
+    # 显式动作/声音命令(语音指令开时)→ 确定性追加恰好一个指令;返回是否"纯命令"(可回极简致意不跑模型)。
+    if commands is None or not commands_mod.enabled():
+        return False
+    cmd = command_intent.detect(query)
+    if cmd is None:
+        return False
+    commands.append(cmd)                           # 保证恰好一个(不再喷一堆/漏掉)
+    return command_intent.is_pure(query)
 
 
 def _msgs(system, history, user, memories=None, time_ctx=None):
@@ -93,12 +79,14 @@ def answer(query, E, verses, history=None, memories=None, time_ctx=None, command
     # 1) 危机硬兜底(不经模型)
     if router.crisis_gate(query):
         return prompts.build_crisis_response(), "crisis", []
-    # 2) 其余三类交 LLM 分类
+    # 2) 显式动作/声音命令:确定性识别(不赌模型);纯命令直接回极简致意、不跑模型
+    if _detect_command(query, commands):
+        return command_intent.ACK, "life", []
+    # 3) 其余三类交 LLM 分类
     mode = router.classify(query)
     if mode == "professional":
         text = _chat_with_tools(_msgs(prompts.PROFESSIONAL_SYSTEM, history,
-                                      prompts.build_professional_prompt(query), memories, time_ctx),
-                                commands=commands)
+                                      prompts.build_professional_prompt(query), memories, time_ctx))
         return text, "professional", []
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
@@ -106,14 +94,12 @@ def answer(query, E, verses, history=None, memories=None, time_ctx=None, command
         grounding = index.merge_hits(ref_hits, sem_hits)          # 喂模型接地(含语义检索)
         display = index.merge_hits(ref_hits, [])                  # 展示"参考经文"只用直查命中(#7 不塞一堆无关)
         text = _chat_with_tools(_msgs(prompts.FAITH_SYSTEM, history,
-                                      prompts.build_faith_prompt(query, grounding), memories, time_ctx),
-                                commands=commands)
+                                      prompts.build_faith_prompt(query, grounding), memories, time_ctx))
         return text, "faith", display
     # life:轻量检索,经文仅作可选安慰,不列入展示
     sem_hits = index.retrieve(query, E, verses, k=3)
     text = _chat_with_tools(_msgs(prompts.LIFE_SYSTEM, history,
-                                  prompts.build_life_prompt(query, sem_hits), memories, time_ctx),
-                            commands=commands)
+                                  prompts.build_life_prompt(query, sem_hits), memories, time_ctx))
     return text, "life", []
 
 
@@ -122,6 +108,8 @@ def answer_stream(query, E, verses, history=None, memories=None, time_ctx=None, 
     # 工具路径(world_sense/voice_commands 开)不流式,token_gen 一次性给整段。
     if router.crisis_gate(query):
         return "crisis", [], iter([prompts.build_crisis_response()])
+    if _detect_command(query, commands):                          # 纯命令 → 极简致意,不跑模型
+        return "life", [], iter([command_intent.ACK])
     mode = router.classify(query)
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
@@ -139,8 +127,8 @@ def answer_stream(query, E, verses, history=None, memories=None, time_ctx=None, 
         sem_hits = index.retrieve(query, E, verses, k=3)
         msgs = _msgs(prompts.LIFE_SYSTEM, history, prompts.build_life_prompt(query, sem_hits),
                      memories, time_ctx)
-    if world.tools_enabled() or commands_mod.enabled():
-        return mode, hits, iter([_chat_with_tools(msgs, commands=commands)])   # 工具路径:整段
+    if world.tools_enabled():
+        return mode, hits, iter([_chat_with_tools(msgs)])         # 搜索路径:整段(非流式)
     return mode, hits, chat_stream(msgs)
 
 

@@ -43,6 +43,21 @@ def test_tiers():
     assert proactive.tier("quiet") == "quiet"
     assert proactive.tier("look_around") == "gesture"
     assert proactive.tier("check_in") == "speak"
+    assert all(proactive.tier(n) == "sound" for n in proactive._SOUND)   # 声音是独立档,不再绑在动作上
+
+
+def test_sound_semantic_valid():
+    from scripturelamb.brain import vocabulary
+    for n in proactive._SOUND:
+        assert proactive.sound_semantic(n) in vocabulary.EMOTIONS
+
+
+def test_sound_and_gesture_are_independent_tiers():
+    # 主动能"只出声不动作",也能"只动作不出声"——两者各自独立触发(解耦)
+    rng = random.Random(11)
+    picks = [proactive.choose(rng, activity=1.0) for _ in range(2000)]
+    assert any(proactive.tier(p) == "sound" for p in picks)
+    assert any(proactive.tier(p) == "gesture" for p in picks)
 
 
 def test_gesture_semantic_valid():
