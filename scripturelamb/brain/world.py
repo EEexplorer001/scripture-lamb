@@ -3,9 +3,10 @@
 # 大脑本体仍本地,只这两步的数据抓取联网(opt-in)。关着时不碰网络、接地纪律确保不瞎编。
 import html as _html, json, os, re, urllib.parse, urllib.request
 
-# 搜索后端:service(默认,自建免费 Worker,墙外跑 DDG,中美通用)/ tavily(填key)/ bing(本地兜底,常垃圾)
-SEARCH_BACKEND = os.environ.get("SEARCH_BACKEND", "service")
-SEARCH_SERVICE_URL = os.environ.get("SEARCH_SERVICE_URL", "")   # 你部署的 Cloudflare Worker 地址
+# 搜索后端:bing(默认=本地区域自适应搜索,无 key 无服务器,直连优先、墙内自动试代理)
+#          / service(填 SEARCH_SERVICE_URL 走自建 Worker)/ tavily(填 TAVILY_API_KEY)
+SEARCH_BACKEND = os.environ.get("SEARCH_BACKEND", "bing")
+SEARCH_SERVICE_URL = os.environ.get("SEARCH_SERVICE_URL", "")   # 可选:自建搜索服务地址
 TAVILY_API_KEY = os.environ.get("TAVILY_API_KEY", "")
 _NOTIFIER = {"fn": None}                                        # 搜索时通知前端"正在搜索"(#9)
 
@@ -17,7 +18,9 @@ def set_search_notifier(fn):
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 _HEADERS = {"User-Agent": _UA, "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", "Cookie": "SRCHHPGUSR=SRCHLANG=zh-Hans"}
+            "Accept-Language": "en-US,en;q=0.9"}   # en-US 市场,避开 cn.bing 的中文字典劫持
+# 墙内用户常见的本地代理端口(Clash 7897/7890、V2Ray/socks 1087…)。区域自适应时逐个试。
+_PROXY_PORTS = [p for p in os.environ.get("SEARCH_PROXY_PORTS", "7897,7890,1087,10809,1080").split(",") if p]
 
 _WCODE = {
     0: "晴", 1: "多云", 2: "多云", 3: "阴", 45: "雾", 48: "雾",
@@ -97,13 +100,37 @@ def _parse_bing(raw, k=4):
     return out
 
 
-def _bing(query, k=4):
-    # www.bing.com 直连(绕本地代理:实测 Bing 直连可达、DDG 走代理也不通)。
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
+def _bing_fetch(opener, query, k):
+    # 单次抓取(给定通道)。setmkt=en-US 走国际市场,避开 cn.bing 的中文字典劫持。抽出可单测。
+    url = "https://www.bing.com/search?setmkt=en-US&q=" + urllib.parse.quote(query)
     req = urllib.request.Request(url, headers=_HEADERS)
-    raw = opener.open(req, timeout=15).read().decode("utf-8", "ignore")
+    raw = opener.open(req, timeout=12).read().decode("utf-8", "ignore")
     return _parse_bing(raw, k)
+
+
+def _bing_openers():
+    # 区域自适应抓取通道,按序:
+    #   1) 默认 opener —— 美区/开放网络直连即好;环境设了 HTTP(S)_PROXY 也自动跟随。
+    #   2) 墙内常见本地代理端口(Clash 7897/7890、V2Ray 1087…)—— 有代理的墙内用户自动走通。
+    # 墙内完全无代理者:所有通道都够不到国际 Bing → 空 → web_search 老实说"没查到"(GFW 硬限,非 bug)。
+    openers = [urllib.request.build_opener()]
+    for port in _PROXY_PORTS:
+        p = "http://127.0.0.1:" + port.strip()
+        openers.append(urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": p, "https": p})))
+    return openers
+
+
+def _bing(query, k=4):
+    # 本地区域自适应搜索:无 key、无中心服务。逐通道试,取第一个有结果的。
+    for opener in _bing_openers():
+        try:
+            r = _bing_fetch(opener, query, k)
+            if r:
+                return r
+        except Exception:
+            continue
+    return []
 
 
 def _service(query, k=4):

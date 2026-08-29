@@ -74,6 +74,44 @@ def test_parse_bing_filters_dictionary_junk():
     assert len(r) == 1 and "英为财情" in r[0][0]         # 字典被滤,真结果留下
 
 
+def test_bing_direct_hit_skips_proxy(monkeypatch):
+    # 直连(第一个通道)有结果 → 不再试代理通道
+    monkeypatch.setattr(world, "_bing_openers", lambda: ["direct", "proxy"])
+    calls = []
+
+    def fake_fetch(opener, q, k):
+        calls.append(opener)
+        return [("直连命中", "us")]
+    monkeypatch.setattr(world, "_bing_fetch", fake_fetch)
+    assert world._bing("x") == [("直连命中", "us")]
+    assert calls == ["direct"]
+
+
+def test_bing_falls_through_direct_to_proxy(monkeypatch):
+    # 直连空/失败(墙内直连够不到)→ 自动退到代理通道,取第一个有结果的
+    monkeypatch.setattr(world, "_bing_openers", lambda: ["direct", "proxy"])
+    calls = []
+
+    def fake_fetch(opener, q, k):
+        calls.append(opener)
+        if opener == "direct":
+            raise RuntimeError("blocked")
+        return [("命中", "via proxy")]
+    monkeypatch.setattr(world, "_bing_fetch", fake_fetch)
+    assert world._bing("标普500") == [("命中", "via proxy")]
+    assert calls == ["direct", "proxy"]
+
+
+def test_bing_all_channels_fail_returns_empty(monkeypatch):
+    # 墙内无代理:所有通道都够不到 → 空(让 web_search 老实说没查到,绝不编)
+    monkeypatch.setattr(world, "_bing_openers", lambda: ["direct", "proxy"])
+
+    def boom(opener, q, k):
+        raise RuntimeError("blocked")
+    monkeypatch.setattr(world, "_bing_fetch", boom)
+    assert world._bing("x") == []
+
+
 def test_tools_enabled_follows_world_sense(monkeypatch):
     monkeypatch.setenv("WORLD_SENSE", "1")
     assert world.tools_enabled() is True
