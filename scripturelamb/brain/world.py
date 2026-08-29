@@ -17,7 +17,7 @@ def set_search_notifier(fn):
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 _HEADERS = {"User-Agent": _UA, "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9"}   # en-US 市场,避开 cn.bing 的中文字典劫持
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", "Cookie": "SRCHHPGUSR=SRCHLANG=zh-Hans"}
 
 _WCODE = {
     0: "晴", 1: "多云", 2: "多云", 3: "阴", 45: "雾", 48: "雾",
@@ -98,11 +98,11 @@ def _parse_bing(raw, k=4):
 
 
 def _bing(query, k=4):
-    # www.bing.com + en-US 市场,**走系统代理**(HTTP(S)_PROXY):墙内靠代理拿干净国际结果(实测好);
-    # 无代理则直连(结果可能差 → 建议改 service/tavily 后端)。默认 opener 自动读代理环境变量。
-    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query) + "&setmkt=en-US&ensearch=1"
+    # www.bing.com 直连(绕本地代理:实测 Bing 直连可达、DDG 走代理也不通)。
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
     req = urllib.request.Request(url, headers=_HEADERS)
-    raw = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "ignore")
+    raw = opener.open(req, timeout=15).read().decode("utf-8", "ignore")
     return _parse_bing(raw, k)
 
 
