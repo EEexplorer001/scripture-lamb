@@ -11,10 +11,22 @@ NUM_CTX     = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 # 采样:提高多样性(同问题不再总是同一答案)。不设固定 seed → 每次随机。
 TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.9"))
 TOP_P       = float(os.environ.get("TOP_P", "0.95"))
+NUM_PREDICT = int(os.environ.get("NUM_PREDICT", "220"))   # 回复最大 token 数,防啰嗦(页面可调)
+
+_RT = {"temperature": None, "num_predict": None}          # 运行时覆盖(config 热改)
+
+
+def set_runtime(temperature=None, num_predict=None):
+    if temperature is not None:
+        _RT["temperature"] = float(temperature)
+    if num_predict is not None:
+        _RT["num_predict"] = int(num_predict)
 
 
 def _options():
-    return {"num_ctx": NUM_CTX, "temperature": TEMPERATURE, "top_p": TOP_P}
+    return {"num_ctx": NUM_CTX, "top_p": TOP_P,
+            "temperature": _RT["temperature"] if _RT["temperature"] is not None else TEMPERATURE,
+            "num_predict": _RT["num_predict"] if _RT["num_predict"] is not None else NUM_PREDICT}
 
 
 def post(path, payload):

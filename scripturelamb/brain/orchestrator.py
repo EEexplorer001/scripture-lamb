@@ -74,9 +74,13 @@ def iter_inbound(msg, E, verses, ctx):
     if t == "audio":
         pcm = base64.b64decode(msg.get("data", ""))
         text = normalize.to_simplified(stt.transcribe(pcm, msg.get("rate", 16000)))
+        if not text.strip():
+            return                                    # 空(幻觉/静音被过滤)→ 不回显、不作答
         yield protocol.heard(text)                    # 先回显识别文字
     else:
         text = normalize.to_simplified(msg.get("text", ""))
+        if not text.strip():
+            return
     yield protocol.state("thinking")
     history = ctx.history()
     memories = ctx.memory.retrieve(text) if ctx.memory else None

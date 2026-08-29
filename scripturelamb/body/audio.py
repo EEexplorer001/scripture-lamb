@@ -5,10 +5,12 @@ import asyncio, os, shutil, subprocess, tempfile
 REC_BIN  = os.environ.get("REC_BIN", "sox")       # 采集后端:Mac=sox → Pi=arecord
 PLAY_BIN = os.environ.get("PLAY_BIN", "afplay")   # 播放后端:Mac=afplay → Pi=aplay
 RATE     = int(os.environ.get("REC_RATE", "16000"))
-# VAD 灵敏度:起始阈值(说话多响算开始)/ 断句静默秒数(停多久算说完)。
-VAD_START = os.environ.get("VAD_START", "2%")
+# VAD 灵敏度:起始阈值(说话多响算开始,调钝防静音误触发)/ 断句静默秒数(停多久算说完)。
+VAD_START = os.environ.get("VAD_START", "4%")
 VAD_STOP_S = os.environ.get("VAD_STOP_S", "1.0")
-VAD_STOP = os.environ.get("VAD_STOP", "2%")
+VAD_STOP = os.environ.get("VAD_STOP", "3%")
+# 最小有效话长(字节):短于此视作杂音/误触发,丢弃不上传(配合大脑侧 whisper 幻觉过滤)。
+MIN_UTTER_BYTES = int(os.environ.get("MIN_UTTER_BYTES", "12000"))   # ~0.35s @16k/mono/16bit
 
 
 def available():
@@ -73,7 +75,7 @@ async def record_utterance(on_start=None, max_s=15.0, rate=RATE, abort=None):
             os.remove(path)
     if aborted["v"]:
         return None                                   # 被自身放音中止 → 不当输入
-    return data if len(data) > 2000 else None
+    return data if len(data) > MIN_UTTER_BYTES else None   # 太短(杂音/误触)→ 丢弃
 
 
 async def play(wav_bytes):

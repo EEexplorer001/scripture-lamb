@@ -80,6 +80,27 @@ def test_no_speech_sends_no_audio():
     assert "audio" not in sent
 
 
+def test_onset_without_utterance_calls_discard():
+    # 起始发了 listening 却没成句(太短/被打断)→ on_discard 清 listening,别卡死(#6)
+    events = []
+
+    async def record(on_start=None):
+        await on_start()                       # 触发起始(发 listening)
+        return None                            # 但没成句
+
+    async def send_listening():
+        events.append("listening")
+
+    async def send_audio(wav):
+        events.append("audio")
+
+    async def discard():
+        events.append("discard")
+    _run(listen_loop(record=record, send_listening=send_listening, send_audio=send_audio,
+                     halfduplex=HalfDuplex(), on_discard=discard, running=_runner(1)))
+    assert events == ["listening", "discard"]
+
+
 def test_muted_skips_capture():
     # 半双工:muted(机器人正在说)时根本不采集
     recorded = []

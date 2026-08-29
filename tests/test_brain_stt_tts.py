@@ -9,6 +9,14 @@ def test_tts_available_true_if_piper_or_say(monkeypatch):
     assert tts.available() is False                      # 两个后端都没有
 
 
+def test_stt_hallucination_filter():
+    # whisper 对静音/杂音的字幕类幻觉要判掉(修"凭空冒 字幕制作:贝尔")
+    assert stt._is_hallucination("字幕制作:贝尔") is True
+    assert stt._is_hallucination("谢谢观看,请订阅") is True
+    assert stt._is_hallucination("") is True
+    assert stt._is_hallucination("愿主赐福给你平安") is False
+
+
 def test_stt_available_reflects_binary(monkeypatch):
     monkeypatch.setattr(stt, "_which", lambda: None)
     assert stt.available() is False

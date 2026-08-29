@@ -4,6 +4,7 @@ import asyncio, contextlib, json, os, random, threading, time
 import websockets
 from . import protocol, orchestrator, proactive, initiative, vocabulary, world, commands
 from .context import Context
+from .. import client
 
 _MAX_MSG = 32 * 1024 * 1024   # 放宽消息上限:语音(base64 wav)可能超默认 1MB
 IDLE_THRESHOLD_S = float(os.environ.get("PROACTIVE_THRESHOLD_S", "180"))
@@ -101,6 +102,10 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                         world.set_runtime(bool(msg["world_sense"]))
                     if "voice_commands" in msg:
                         commands.set_enabled(bool(msg["voice_commands"]))
+                    if "temperature" in msg:
+                        client.set_runtime(temperature=msg["temperature"])
+                    if "max_len" in msg:
+                        client.set_runtime(num_predict=msg["max_len"])
                     continue
                 if msg.get("type") == "listening":   # 控制信号:粘性抑制主动 + 广播,不进 orchestrator
                     now = time.monotonic()
