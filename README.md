@@ -46,9 +46,16 @@ python3 -m venv .venv && ./.venv/bin/pip install numpy
 ## 大脑 app(M1:给机器人身体供智能)
 大脑 app 起一个 WebSocket 服务,机器人身体连上来收发语音/情绪/回答(全本地)。
 ```bash
-# 终端 A:起大脑
+# ⭐ 桌面单机:一键起大脑+身体+脸(一个命令,Ctrl+C 一起关)
+./.venv/bin/python run.py
+# 然后浏览器打开 http://127.0.0.1:8800
+```
+> 脑身分离是架构(真机器人上大脑在 Mac/Jetson、身体在树莓派,各自启动);`run.py` 只是桌面单机把两个进程一起拉起,方便。要分开起(或跑在两台机器)也行:
+```bash
+# 终端 A:起大脑(可在另一台机器)
 CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
-# 终端 B(图形界面 · 推荐):身体枢纽 + 小羊的脸,浏览器打开 http://127.0.0.1:8800
+# 终端 B(图形界面 · 推荐):身体枢纽 + 小羊的脸,浏览器 http://127.0.0.1:8800
+#   连另一台机器的大脑:  ./.venv/bin/python tools/body_server.py ws://<大脑IP>:8799
 ./.venv/bin/python tools/body_server.py
 # 或 终端 B(纯命令行):免提续听,直接说话即可,也能打字
 ./.venv/bin/python tools/mock_body.py
