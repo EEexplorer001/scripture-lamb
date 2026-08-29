@@ -34,7 +34,18 @@ def test_chat_sends_sampling_params(monkeypatch):
     client.chat([{"role": "user", "content": "hi"}])
     opts = sent["p"]["options"]
     assert opts["temperature"] == client.TEMPERATURE and opts["top_p"] == client.TOP_P
+    assert opts["num_predict"] == client.NUM_PREDICT   # 回复长度上限
     assert "seed" not in opts                          # 不固定 seed → 每次随机
+
+
+def test_set_runtime_overrides_options():
+    try:
+        client.set_runtime(temperature=0.3, num_predict=80)
+        opts = client._options()
+        assert opts["temperature"] == 0.3 and opts["num_predict"] == 80
+    finally:
+        client._RT["temperature"] = None
+        client._RT["num_predict"] = None               # 复位,别泄漏
 
 
 def test_chat_full_returns_message_with_tool_calls(monkeypatch):

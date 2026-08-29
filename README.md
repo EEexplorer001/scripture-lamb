@@ -81,6 +81,8 @@ CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
 - `SEARCH_BACKEND`(默认 `bing`,keyless www.bing.com;⚠️中文某些词偶被 Bing 字典劫持、已过滤但非完美;`none` 关搜索。可插拔:将来接 keyed API/SearXNG 提质)
 - `TTS_BACKEND`(默认 `edge` 神经嗓音,离线回退 `say`;可设 `say`/`piper`)、`EDGE_VOICE`(默认 `zh-CN-XiaoxiaoNeural`)
 - `VOICE_PITCH`(说话升调 cents,默认 `320` 让嗓音可爱、与合成小声音同一小生物;`0`=原声。需 sox)、`IDLE_SOUND`(默认 0;设 `1`=idle 偶发它自己的小 noise)
+- `NUM_PREDICT`(回复最大 token,默认 220 防啰嗦)、`TEMPERATURE`(默认 0.9)—— 两者也可在页面⚙️设置里实时滑动
+- `VAD_START`(免提起录灵敏度,默认 `4%`,吵就再调高)、`MIN_UTTER_BYTES`(最小有效话长,默认 12000≈0.35s,滤杂音误触发)
 - `VAD_START`(免提起录灵敏度,默认 `2%`;吵就调高如 `4%`)、`VAD_STOP_S`(停多久算说完,默认 `1.0`)、`LISTEN_MAX_S`(单段话上限/看门狗,默认 15)
 - 消息带 `origin`:`proactive`(主动)/ `reply`(回复),身体端可据此区分。
 

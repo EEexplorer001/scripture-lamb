@@ -5,10 +5,20 @@ from . import router, index, prompts
 from .brain import world, commands as commands_mod
 
 
+# 全局表达要求:简短 + 只在相关时引经文(修 #3 啰嗦、#11 乱塞无关经文)
+_STYLE = ("\n\n【表达要求】回复简短自然,通常一到三句;别铺陈、别重复。"
+          "经文只在与当下**真正相关**(信仰/安慰语境)时才轻引一句;"
+          "查资料、闲聊、事实类问题**不要**硬塞经文。")
+
 _TOOL_HINT_SYS = "\n\n【联网工具】你有 web_search,可上网查实时/外部信息(股指、天气、新闻、事实等)。"
 # 实测:只加在 system 里 7B 不理会;必须追加到 user 尾部(高权重位)才可靠触发工具调用。
 _TOOL_HINT_USER = ("\n\n(若这需要实时/外部数据、或你不确定,请**先调用 web_search 查证再答**,"
-                   "别凭记忆编数字;确实搜不到再老实说明。)")
+                   "别凭记忆编数字。**只根据工具返回的真实结果作答**;"
+                   "禁止输出'再次调用/稍等我回来/[查询结果]'这类话;真查不到就直接说没查到,别编。)")
+
+# 动作/声音指令场景:做完极简回应(修 #1 做动作还啰嗦一大段)
+_CMD_HINT = ("\n\n【动作/声音指令】若用户只是让你做个动作或发个声音,调用对应工具后"
+             "**只需极简回应**(如'好~'或一句话),绝不长篇大论。")
 
 
 def _with_tool_hint(messages):
@@ -23,6 +33,13 @@ def _with_tool_hint(messages):
     return msgs
 
 
+def _with_cmd_hint(messages):
+    msgs = [dict(m) for m in messages]
+    if msgs and msgs[0].get("role") == "system":
+        msgs[0]["content"] = msgs[0]["content"] + _CMD_HINT
+    return msgs
+
+
 def _chat_with_tools(messages, max_rounds=3, commands=None):
     # 工具环:web_search(world_sense 开)查实时信息 + 表达指令(语音指令开)play_sound/do_gesture。
     # 两者都关 → 纯本地 chat(默认路径,单测不受影响)。指令被调 → 追加到 commands 出参(与语音解耦)。
@@ -34,6 +51,8 @@ def _chat_with_tools(messages, max_rounds=3, commands=None):
             ([world.WEB_SEARCH_TOOL] if use_web else [])
     if use_web:
         messages = _with_tool_hint(messages)       # 搜索需提示;指令工具靠用户明确要求触发
+    if use_cmd:
+        messages = _with_cmd_hint(messages)        # 做动作/发声后极简回应(#1)
     for _ in range(max_rounds):
         msg = chat_full(messages, tools=tools)
         calls = msg.get("tool_calls")
@@ -62,6 +81,7 @@ def _msgs(system, history, user, memories=None, time_ctx=None):
     if memories:
         system = (system + "\n\n【关于对方你已知道(据其亲口所说;以对方当下所说为准)】\n"
                   + "\n".join(f"- {m}" for m in memories))
+    system = system + _STYLE                       # 简短 + 只在相关时引经文
     return [{"role": "system", "content": system},
             *(history or []),
             {"role": "user", "content": user}]

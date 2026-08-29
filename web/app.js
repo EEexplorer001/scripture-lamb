@@ -13,6 +13,25 @@ const EMOTIONS = ["warm", "joyful", "curious", "thoughtful", "comforting",
                   "reverent", "playful", "concerned", "calm", "attentive"];
 const STATES = ["idle", "listening", "thinking", "speaking"];
 
+const GESTURE_ANIM = ["nod", "tilt", "lean_in", "perk_up", "gentle_sway", "look_up", "settle"];
+const GESTURE_LABEL = { nod: "点头", tilt: "歪头", lean_in: "凑近", perk_up: "竖起精神",
+                        gentle_sway: "轻摆", look_up: "抬头", settle: "安定" };
+function playGesture(g) {
+  if (!g || !GESTURE_ANIM.includes(g)) return;
+  const cls = "g-" + g;
+  lamb.classList.remove(cls);
+  void lamb.offsetWidth;                             // 触发重排,让动画能重复播放
+  lamb.classList.add(cls);
+  setTimeout(() => lamb.classList.remove(cls), 850);
+}
+function logLine(text) {
+  const el = document.createElement("div");
+  el.className = "logline";
+  el.textContent = text;
+  chat.appendChild(el);
+  chat.scrollTop = chat.scrollHeight;
+}
+
 function setEmotion(emo) {
   EMOTIONS.forEach(e => lamb.classList.remove(e));
   lamb.classList.add(EMOTIONS.includes(emo) ? emo : "calm");
@@ -98,6 +117,9 @@ function handle(msg) {
       break;
     case "action":
       setEmotion(msg.emotion);
+      playGesture(msg.gesture);                      // 头部动画,看得出在做什么(#4)
+      if (msg.gesture && msg.gesture !== "none")     // 动作日志(#5)
+        logLine(`🐑 动作:${GESTURE_LABEL[msg.gesture] || msg.gesture}`);
       break;
     case "say":                                      // 主动/问候(整段)
       hideThinking();
@@ -116,6 +138,7 @@ function handle(msg) {
       break;
     case "sound":                                    // 语音指令触发的小声音:脸闪对应情绪(声由身体放)
       setEmotion(msg.name);
+      logLine(`🐑 声音:${msg.name}`);                 // 声音日志(#5)
       break;
     case "error":
       bubble("⚠️ " + msg.message, "lamb");
@@ -170,6 +193,10 @@ actSlider.addEventListener("input", () => {
 document.getElementById("cfg-speech").addEventListener("change", e => sendConfig({ allow_speech: e.target.checked }));
 document.getElementById("cfg-world").addEventListener("change", e => sendConfig({ world_sense: e.target.checked }));
 document.getElementById("cfg-voice-cmd").addEventListener("change", e => sendConfig({ voice_commands: e.target.checked }));
+const lenSlider = document.getElementById("cfg-len"), lenVal = document.getElementById("cfg-len-val");
+lenSlider.addEventListener("input", () => { lenVal.textContent = lenSlider.value; sendConfig({ max_len: parseInt(lenSlider.value) }); });
+const tempSlider = document.getElementById("cfg-temp"), tempVal = document.getElementById("cfg-temp-val");
+tempSlider.addEventListener("input", () => { tempVal.textContent = tempSlider.value; sendConfig({ temperature: parseFloat(tempSlider.value) }); });
 
 // ---- 有机微动作:随机眨眼(偶发双眨)+ 扫视 + 耳朵抽动 —— 比纯 CSS 循环自然,是"高质量"的关键 ----
 function blinkOnce(then) {

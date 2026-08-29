@@ -36,6 +36,19 @@ body { margin:0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", s
 @keyframes breathe { 0%,100%{ transform: translateY(0) scale(1);} 50%{ transform: translateY(-3px) scale(1.008);} }
 #head { animation: breathe 4.2s ease-in-out infinite; transform-origin:50% 62%; }
 
+/* ---- 手势(一次性头部动画,看得出在做什么;#4)---- */
+@keyframes g-nod { 0%,100%{transform:translateY(0)} 28%{transform:translateY(11px)} 60%{transform:translateY(-3px)} }
+@keyframes g-tilt { 0%,100%{transform:rotate(0)} 45%{transform:rotate(-11deg)} }
+@keyframes g-lean_in { 0%,100%{transform:scale(1)} 50%{transform:scale(1.07)} }
+@keyframes g-perk_up { 0%,100%{transform:translateY(0)} 40%{transform:translateY(-13px)} }
+@keyframes g-gentle_sway { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-7deg)} 75%{transform:rotate(7deg)} }
+@keyframes g-look_up { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-9px)} }
+@keyframes g-settle { 0%,100%{transform:translateY(0)} 50%{transform:translateY(6px)} }
+#lamb.g-nod{animation:g-nod .6s ease} #lamb.g-tilt{animation:g-tilt .7s ease}
+#lamb.g-lean_in{animation:g-lean_in .7s ease} #lamb.g-perk_up{animation:g-perk_up .6s ease}
+#lamb.g-gentle_sway{animation:g-gentle_sway .8s ease} #lamb.g-look_up{animation:g-look_up .7s ease}
+#lamb.g-settle{animation:g-settle .6s ease}
+
 /* ---- 状态 ---- */
 #lamb.state-listening .eye { ry:19px; rx:14px; }
 #lamb.state-listening .ear { transform: translateY(-13px) rotate(-4deg); }
@@ -83,6 +96,7 @@ body { margin:0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", s
                border-bottom-left-radius:4px; }
 .bubble .who { font-size:12px; color:#9a958a; margin-bottom:3px; }
 .bubble .refs { margin-top:6px; font-size:12px; color:#8a8; }
+.logline { align-self:center; font-size:12px; color:#b0aca2; padding:2px 8px; }
 .bubble.proactive { border-left:3px solid var(--accent); }
 .bubble.local { border-left:3px dashed #d0a060; }
 #input-row { display:flex; gap:8px; margin-top:12px; }
