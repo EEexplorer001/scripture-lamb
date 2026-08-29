@@ -103,11 +103,12 @@ def answer(query, E, verses, history=None, memories=None, time_ctx=None, command
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
-        hits = index.merge_hits(ref_hits, sem_hits)
+        grounding = index.merge_hits(ref_hits, sem_hits)          # 喂模型接地(含语义检索)
+        display = index.merge_hits(ref_hits, [])                  # 展示"参考经文"只用直查命中(#7 不塞一堆无关)
         text = _chat_with_tools(_msgs(prompts.FAITH_SYSTEM, history,
-                                      prompts.build_faith_prompt(query, hits), memories, time_ctx),
+                                      prompts.build_faith_prompt(query, grounding), memories, time_ctx),
                                 commands=commands)
-        return text, "faith", hits
+        return text, "faith", display
     # life:轻量检索,经文仅作可选安慰,不列入展示
     sem_hits = index.retrieve(query, E, verses, k=3)
     text = _chat_with_tools(_msgs(prompts.LIFE_SYSTEM, history,
@@ -125,8 +126,9 @@ def answer_stream(query, E, verses, history=None, memories=None, time_ctx=None, 
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
-        hits = index.merge_hits(ref_hits, sem_hits)
-        msgs = _msgs(prompts.FAITH_SYSTEM, history, prompts.build_faith_prompt(query, hits),
+        grounding = index.merge_hits(ref_hits, sem_hits)          # 喂模型接地
+        hits = index.merge_hits(ref_hits, [])                     # 展示只用直查命中(#7)
+        msgs = _msgs(prompts.FAITH_SYSTEM, history, prompts.build_faith_prompt(query, grounding),
                      memories, time_ctx)
     elif mode == "professional":
         hits = []

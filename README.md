@@ -85,7 +85,7 @@ CHAT_MODEL=qwen2.5:7b ./.venv/bin/python -m scripturelamb.brain.server
 - `PROACTIVE_SPEECH`(默认 1;设 `0`=**只主动做动作、绝不主动说话**)
 - `PROACTIVE_THRESHOLD_S`(静默多久才考虑主动,默认 180)
 - `WORLD_SENSE`(默认 0/纯本地;设 `1` 开**世界感知**:大脑可用 `web_search` 工具上网查任何事——股指/天气/新闻/事实,LLM 工具调用,大脑本体仍本地)。天气环境注入另需 `WORLD_LAT`/`WORLD_LON`。
-- `SEARCH_BACKEND`(默认 `bing`,keyless www.bing.com;⚠️中文某些词偶被 Bing 字典劫持、已过滤但非完美;`none` 关搜索。可插拔:将来接 keyed API/SearXNG 提质)
+- `SEARCH_BACKEND`(默认 `service` = 自建免费 Cloudflare Worker,墙外跑真搜索、中美通用;`tavily`=填 `TAVILY_API_KEY`;`bing`=本地兜底,结果差)。服务部署见 `services/search-worker/README-deploy.md`,部署后设 `SEARCH_SERVICE_URL=https://…workers.dev`。⚠️本地爬(bing/百度/DDG)在中国网络都返垃圾/被墙 → 必须走服务
 - `TTS_BACKEND`(默认 `edge` 神经嗓音,离线回退 `say`;可设 `say`/`piper`)、`EDGE_VOICE`(默认 `zh-CN-XiaoxiaoNeural`)
 - `VOICE_PITCH`(说话升调 cents,默认 `320` 让嗓音可爱、与合成小声音同一小生物;`0`=原声。需 sox)、`IDLE_SOUND`(默认 0;设 `1`=idle 偶发它自己的小 noise)
 - `NUM_PREDICT`(回复最大 token,默认 220 防啰嗦)、`TEMPERATURE`(默认 0.9)—— 两者也可在页面⚙️设置里实时滑动

@@ -32,14 +32,24 @@ function logLine(text) {
   chat.scrollTop = chat.scrollHeight;
 }
 
+const EMO_LABEL = { warm: "温暖", joyful: "欢快", curious: "好奇", thoughtful: "沉思",
+                    comforting: "安慰", reverent: "敬虔", playful: "顽皮", concerned: "关切",
+                    calm: "平静", attentive: "专注" };
+let curPhase = "idle", curEmotion = "calm";
+function renderLabel() {                              // 状态 · 情绪 都写出来(#3 表情看得见)
+  stateLabel.textContent = `${curPhase.toUpperCase()} · ${EMO_LABEL[curEmotion] || curEmotion}`;
+}
 function setEmotion(emo) {
+  curEmotion = EMOTIONS.includes(emo) ? emo : "calm";
   EMOTIONS.forEach(e => lamb.classList.remove(e));
-  lamb.classList.add(EMOTIONS.includes(emo) ? emo : "calm");
+  lamb.classList.add(curEmotion);
+  renderLabel();
 }
 function setState(phase) {
+  curPhase = STATES.includes(phase) ? phase : "idle";
   STATES.forEach(s => lamb.classList.remove("state-" + s));
-  lamb.classList.add("state-" + (STATES.includes(phase) ? phase : "idle"));
-  stateLabel.textContent = phase || "idle";
+  lamb.classList.add("state-" + curPhase);
+  renderLabel();
   eyesEl.style.transform = "";                       // 清掉扫视内联,让状态 CSS 的眼位生效
 }
 // speaking 是"正在放音"的瞬时态,结束后回落到 idle;单独跟踪避免和情绪打架
@@ -142,6 +152,9 @@ function handle(msg) {
       break;
     case "error":
       bubble("⚠️ " + msg.message, "lamb");
+      break;
+    case "search":                                   // 正在联网搜索(#9,像 ChatGPT)
+      logLine(`🔍 正在搜索:${msg.query}`);
       break;
     case "body":                                     // 身体本地事件
       if (msg.event === "link") {

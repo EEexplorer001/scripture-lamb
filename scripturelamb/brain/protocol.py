@@ -29,6 +29,11 @@ def error(message):
     return {"type": "error", "message": message}
 
 
+def search(query):
+    # 正在联网搜索(给前端显示"正在搜索xx",像 ChatGPT)
+    return {"type": "search", "query": query}
+
+
 def heard(text):
     # 回显识别到的语音文字(让身体/客户端显示"你说的是…")
     return {"type": "heard", "text": text}

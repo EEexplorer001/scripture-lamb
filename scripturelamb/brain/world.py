@@ -3,7 +3,15 @@
 # 大脑本体仍本地,只这两步的数据抓取联网(opt-in)。关着时不碰网络、接地纪律确保不瞎编。
 import html as _html, json, os, re, urllib.parse, urllib.request
 
-SEARCH_BACKEND = os.environ.get("SEARCH_BACKEND", "bing")   # bing(默认,本机可达)/ ddg / none
+# 搜索后端:service(默认,自建免费 Worker,墙外跑 DDG,中美通用)/ tavily(填key)/ bing(本地兜底,常垃圾)
+SEARCH_BACKEND = os.environ.get("SEARCH_BACKEND", "service")
+SEARCH_SERVICE_URL = os.environ.get("SEARCH_SERVICE_URL", "")   # 你部署的 Cloudflare Worker 地址
+TAVILY_API_KEY = os.environ.get("TAVILY_API_KEY", "")
+_NOTIFIER = {"fn": None}                                        # 搜索时通知前端"正在搜索"(#9)
+
+
+def set_search_notifier(fn):
+    _NOTIFIER["fn"] = fn
 # ⚠️实测:cn.bing.com + 简陋 header 会触发反爬,回退成"字典"垃圾结果;
 # 必须用 www.bing.com + 类浏览器完整 header(Chrome UA + Accept-Language + Cookie)才拿到真结果。
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -98,11 +106,47 @@ def _bing(query, k=4):
     return _parse_bing(raw, k)
 
 
+def _service(query, k=4):
+    # 调你自建的免费搜索服务(Cloudflare Worker,墙外跑真搜索,返回干净 JSON:{results:[{title,snippet}]})。
+    base = os.environ.get("SEARCH_SERVICE_URL", SEARCH_SERVICE_URL).rstrip("/")
+    url = base + "/?q=" + urllib.parse.quote(query) + "&k=" + str(k)
+    req = urllib.request.Request(url, headers={"User-Agent": _UA})
+    data = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "ignore"))
+    out = []
+    for r in data.get("results", [])[:k]:
+        out.append((r.get("title", ""), (r.get("snippet") or r.get("content") or "")[:200]))
+    return out
+
+
+def _tavily(query, k=4):
+    # 备用:Tavily keyed API(填 TAVILY_API_KEY)。干净 JSON。未真跑,填 key 即用。
+    payload = json.dumps({"api_key": os.environ.get("TAVILY_API_KEY", TAVILY_API_KEY),
+                          "query": query, "max_results": k}).encode("utf-8")
+    req = urllib.request.Request("https://api.tavily.com/search", data=payload,
+                                 headers={"Content-Type": "application/json"})
+    data = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "ignore"))
+    return [(r.get("title", ""), (r.get("content") or "")[:200]) for r in data.get("results", [])[:k]]
+
+
+def _run_backend(query, k, backend):
+    # 选后端:service 有 URL 才用、tavily 有 key 才用,否则本地 bing 兜底(有结果总比没有强)。
+    if backend == "service" and os.environ.get("SEARCH_SERVICE_URL", SEARCH_SERVICE_URL):
+        return _service(query, k)
+    if backend == "tavily" and os.environ.get("TAVILY_API_KEY", TAVILY_API_KEY):
+        return _tavily(query, k)
+    return _bing(query, k)
+
+
 def web_search(query, k=4, backend=None):
     # 上网搜索 → 给模型读的文本片段串。失败/无结果 → 老实说没查到(绝不编)。可插拔后端。
     backend = backend or os.environ.get("SEARCH_BACKEND", SEARCH_BACKEND)
+    if _NOTIFIER["fn"]:
+        try:
+            _NOTIFIER["fn"](query)                       # 通知前端:正在搜索这个词(#9)
+        except Exception:
+            pass
     try:
-        results = _bing(query, k) if backend == "bing" else []
+        results = _run_backend(query, k, backend)
     except Exception:
         results = []
     if not results:

@@ -33,6 +33,9 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
             # 流式:阻塞生成器在线程跑,call_soon_threadsafe 推 asyncio.Queue,主循环读并逐条下发。
             q = asyncio.Queue()
             loop = asyncio.get_running_loop()
+            # 搜索时把"正在搜索xx"事件线程安全地插进流(#9,像 ChatGPT 显示搜索过程)
+            world.set_search_notifier(
+                lambda query: loop.call_soon_threadsafe(q.put_nowait, protocol.search(query)))
 
             def worker():
                 try:
@@ -43,11 +46,14 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                     loop.call_soon_threadsafe(q.put_nowait, protocol.state("idle"))
                 loop.call_soon_threadsafe(q.put_nowait, None)   # 结束哨兵
             threading.Thread(target=worker, daemon=True).start()
-            while True:
-                m = await q.get()
-                if m is None:
-                    break
-                await send_msgs([m])
+            try:
+                while True:
+                    m = await q.get()
+                    if m is None:
+                        break
+                    await send_msgs([m])
+            finally:
+                world.set_search_notifier(None)
 
         # ---- 主动(自发)后台循环 ----
         async def gen(behavior):
