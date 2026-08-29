@@ -69,13 +69,14 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
         async def idle_loop():
             avoid = None
             while True:
-                act = min(1.0, max(0.0, cfg["activity"]))                # 每轮读实时活跃度
-                eff_threshold = idle_threshold * (1.0 - 0.7 * act)       # 活跃度→缩短阈值
+                act = cfg["activity"]                                     # 每轮读实时活跃度
+                eff_threshold = proactive.scale_interval(idle_threshold, act)   # 满档≈2s
+                eff_cooldown = proactive.scale_interval(idle_cooldown, act, floor=1.0)  # 满档≈1s,才连得起来
                 await asyncio.sleep(random.uniform(eff_threshold * 0.4, eff_threshold))  # 随机间隔
                 try:
                     r = await proactive.tick(
                         state, gen=gen, send=send_proactive, clock=time.monotonic,
-                        rng=random, threshold=eff_threshold, cooldown=idle_cooldown,
+                        rng=random, threshold=eff_threshold, cooldown=eff_cooldown,
                         activity=cfg["activity"], allow_speech=cfg["allow_speech"], avoid=avoid)
                     if r and r != "quiet":
                         avoid = r

@@ -75,11 +75,13 @@ def iter_inbound(msg, E, verses, ctx):
         pcm = base64.b64decode(msg.get("data", ""))
         text = normalize.to_simplified(stt.transcribe(pcm, msg.get("rate", 16000)))
         if not text.strip():
-            return                                    # 空(幻觉/静音被过滤)→ 不回显、不作答
+            yield protocol.state("idle")              # ★空识别也必须收 idle,否则身体 brain_busy 卡死(回归根因)
+            return                                     # 不回显、不作答,但要解闸
         yield protocol.heard(text)                    # 先回显识别文字
     else:
         text = normalize.to_simplified(msg.get("text", ""))
         if not text.strip():
+            yield protocol.state("idle")
             return
     yield protocol.state("thinking")
     history = ctx.history()

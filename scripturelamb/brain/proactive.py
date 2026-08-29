@@ -49,6 +49,13 @@ def gesture_semantic(behavior):
     return _GESTURE_SEMANTIC.get(behavior, ("curious", "look_up"))
 
 
+def scale_interval(base, activity, floor=2.0):
+    # 活跃度→间隔:activity 0=base(慢),1≈floor(几秒一次,近乎不停输出表情/动作/声音)。
+    # floor 不得超过 base(base 本就很小时别反被抬高)。
+    a = min(1.0, max(0.0, activity))
+    return max(min(floor, base), base * (1.0 - a))
+
+
 def should_act(now, last_activity, last_proactive, busy, threshold, cooldown):
     if busy:
         return False

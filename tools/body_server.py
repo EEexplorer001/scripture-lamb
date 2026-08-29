@@ -3,7 +3,7 @@
 # 浏览器只做显示/输入(架构里的"屏幕脸" B1)。音频硬件仍在 Python 侧。
 #   终端A:python -m scripturelamb.brain.server
 #   终端B:python tools/body_server.py     → 浏览器打开 http://127.0.0.1:8800
-import asyncio, base64, functools, json, os, random, sys, threading
+import asyncio, base64, functools, json, os, random, sys, threading, time
 import http.server
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -42,8 +42,15 @@ async def main():
     verses = load_bible()
     reflex = LocalReflexBrain(verses)
     hd = HalfDuplex()
-    st = {"ws": None, "running": True, "mic_on": True, "audio_on": True, "brain_busy": False}
+    st = {"ws": None, "running": True, "mic_on": True, "audio_on": True,
+          "brain_busy": False, "busy_since": 0.0}
     browsers = set()
+    BUSY_WATCHDOG_S = 25.0                              # brain_busy 卡死超时自动解闸(防永久失聪)
+
+    def set_busy(v):
+        st["brain_busy"] = v
+        if v:
+            st["busy_since"] = time.monotonic()
 
     async def to_browser(obj):
         if not browsers:
@@ -64,7 +71,7 @@ async def main():
         hd.mute()
         await to_browser({"type": "body", "event": "speaking", "on": True})
         try:
-            await audio.play(audio_bytes)
+            await audio.play(audio_bytes, abort=lambda: not st["audio_on"])   # 关音频即掐断(#2)
         finally:
             hd.unmute()
             await to_browser({"type": "body", "event": "speaking", "on": False})
@@ -81,16 +88,16 @@ async def main():
         synthesize=(_local_say if tts._say_available() else None), play=play_muted, emit=emit)
 
     async def on_text(text):
-        st["brain_busy"] = True                        # 一发输入即闸麦,别在思考/说话时再听
+        set_busy(True)                        # 一发输入即闸麦,别在思考/说话时再听
         ws = st["ws"]
         if ws and failover.online:
             await ws.send(json.dumps({"type": "user_text", "text": text}))
         else:
             await adapter.on_text(text)
-            st["brain_busy"] = False                   # 降级本地是同步的,答完即解
+            set_busy(False)                   # 降级本地是同步的,答完即解
 
     async def on_audio(wav):
-        st["brain_busy"] = True
+        set_busy(True)
         await to_browser({"type": "body", "event": "listening", "on": False})   # 成句即退出倾听
         ws = st["ws"]
         if ws and failover.online:
@@ -98,7 +105,7 @@ async def main():
                                       "data": base64.b64encode(wav).decode("ascii")}))
         else:
             await adapter.on_audio(wav)
-            st["brain_busy"] = False
+            set_busy(False)
 
     async def on_listening():
         await to_browser({"type": "body", "event": "listening", "on": True})
@@ -122,9 +129,9 @@ async def main():
                         if typ == "state":             # 大脑思考/说话期闸麦(#7),idle 解闸
                             ph = o.get("phase")
                             if ph == "thinking":
-                                st["brain_busy"] = True
+                                set_busy(True)
                             elif ph == "idle":
-                                st["brain_busy"] = False
+                                set_busy(False)
                         # 转浏览器显示:say/say_done 去掉 audio(浏览器不放音,Python 放;避免大帧超 WS 上限)
                         disp = {k: v for k, v in o.items() if k != "audio"} if typ in ("say", "say_done") else o
                         await to_browser(disp)
@@ -140,7 +147,7 @@ async def main():
                     ConnectionError, asyncio.CancelledError):
                 pass
             st["ws"] = None
-            st["brain_busy"] = False                   # 断线解闸,降级模式麦克风能用
+            set_busy(False)                   # 断线解闸,降级模式麦克风能用
             failover.mark_down()
             if not st["running"]:
                 break
@@ -148,6 +155,8 @@ async def main():
 
     async def record(on_start=None):
         # mic 关 / 大脑思考说话中 / 半双工静音 → 都不采集(状态半双工:思考期不听,消除排队乱序)
+        if st["brain_busy"] and time.monotonic() - st["busy_since"] > BUSY_WATCHDOG_S:
+            set_busy(False)                   # ★看门狗:brain_busy 卡死超时自动解闸(永不再永久失聪)
         if not st["mic_on"] or st["brain_busy"]:
             await asyncio.sleep(0.15)
             return None
