@@ -27,10 +27,12 @@ def is_suppressed(state, now):
 
 
 _QUIET = "quiet"
-_GESTURE = ("look_around", "nod_along", "perk_up")   # 只做动作、不说话
+_GESTURE = ("look_around", "nod_along", "perk_up")   # 只做动作、不出声、不说话
+_SOUND = ("hum_happy", "hum_curious", "hum_calm")    # 只出声、不做动作、不说话(与动作解耦的独立档)
 _SPEAK = ("check_in", "recall", "verse")             # 说话 + 动作
 _TIER = {_QUIET: "quiet",
          **{n: "gesture" for n in _GESTURE},
+         **{n: "sound" for n in _SOUND},
          **{n: "speak" for n in _SPEAK}}
 # gesture 行为 -> (emotion, gesture) 语义(身体据此渲染一个小动作)
 _GESTURE_SEMANTIC = {
@@ -38,7 +40,9 @@ _GESTURE_SEMANTIC = {
     "nod_along":   ("warm", "nod"),
     "perk_up":     ("playful", "perk_up"),
 }
-BEHAVIOR_NAMES = (_QUIET,) + _GESTURE + _SPEAK
+# sound 行为 -> emotion(身体据此合成一声小 noise;不带动作)
+_SOUND_SEMANTIC = {"hum_happy": "joyful", "hum_curious": "curious", "hum_calm": "calm"}
+BEHAVIOR_NAMES = (_QUIET,) + _GESTURE + _SOUND + _SPEAK
 
 
 def tier(behavior):
@@ -47,6 +51,10 @@ def tier(behavior):
 
 def gesture_semantic(behavior):
     return _GESTURE_SEMANTIC.get(behavior, ("curious", "look_up"))
+
+
+def sound_semantic(behavior):
+    return _SOUND_SEMANTIC.get(behavior, "curious")
 
 
 def scale_interval(base, activity, floor=2.0):
@@ -71,11 +79,15 @@ def _weighted(activity, allow_speech):
     quiet_w = max(0.05, 0.85 - 0.8 * activity)          # 越活跃 → 越少发呆
     act_w = 1.0 - quiet_w
     speak_share = 0.3 if allow_speech else 0.0          # 说话本就比动作少;关了则为 0
-    gest_total = act_w * (1.0 - speak_share)
+    nonspeak = act_w * (1.0 - speak_share)              # 非说话部分:动作 + 声音独立三七开
+    gest_total = nonspeak * 0.6                         # 动作多一些
+    snd_total = nonspeak * 0.4                          # 声音少一些
     spk_total = act_w * speak_share
     out = [(_QUIET, quiet_w)]
     for n in _GESTURE:
         out.append((n, gest_total / len(_GESTURE)))
+    for n in _SOUND:
+        out.append((n, snd_total / len(_SOUND)))
     if allow_speech:
         for n in _SPEAK:
             out.append((n, spk_total / len(_SPEAK)))

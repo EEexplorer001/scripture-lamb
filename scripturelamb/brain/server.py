@@ -62,10 +62,12 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                                            orchestrator._world_ctx())
 
         async def send_proactive(behavior, tier, text):
-            if tier == "gesture":                    # 只做动作、不说话
+            if tier == "gesture":                    # 只做动作、不出声(与声音解耦)
                 emo, ges = proactive.gesture_semantic(behavior)
                 _, i, d = vocabulary.style(emo)
                 await send_msgs([protocol.action(emo, ges, i, d, origin="proactive")])
+            elif tier == "sound":                    # 只出声、不做动作(独立档,身体合成一声小 noise)
+                await send_msgs([protocol.sound(proactive.sound_semantic(behavior), origin="proactive")])
             else:                                    # 说话 + 动作(合成语音才有声)
                 audio = await asyncio.to_thread(orchestrator.tts_audio, text)
                 g, i, d = vocabulary.style("warm")
@@ -73,17 +75,20 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                                  protocol.say(text, audio, [], origin="proactive")])
 
         async def idle_loop():
+            # 小步轮询(每~1s),每步按**当前**活跃度重算间隔,由 tick 的 cooldown 自然节流。
+            # 关键:活跃度中途一改,~1s 内即按新值生效 → 均匀发放,不再"先死一大段再狂暴"
+            # (旧 bug:整段睡按旧活跃度算,睡在 100 多秒里不重读,拖满也得干等睡醒才爆)。
             avoid = None
             while True:
-                act = cfg["activity"]                                     # 每轮读实时活跃度
-                eff_threshold = proactive.scale_interval(idle_threshold, act)   # 满档≈2s
-                eff_cooldown = proactive.scale_interval(idle_cooldown, act, floor=1.0)  # 满档≈1s,才连得起来
-                await asyncio.sleep(random.uniform(eff_threshold * 0.4, eff_threshold))  # 随机间隔
+                await asyncio.sleep(random.uniform(0.6, 1.2))
+                act = cfg["activity"]
+                eff_threshold = proactive.scale_interval(idle_threshold, act)          # 满档≈2s
+                eff_cooldown = proactive.scale_interval(idle_cooldown, act, floor=1.0)  # 满档≈1s
                 try:
                     r = await proactive.tick(
                         state, gen=gen, send=send_proactive, clock=time.monotonic,
                         rng=random, threshold=eff_threshold, cooldown=eff_cooldown,
-                        activity=cfg["activity"], allow_speech=cfg["allow_speech"], avoid=avoid)
+                        activity=act, allow_speech=cfg["allow_speech"], avoid=avoid)
                     if r and r != "quiet":
                         avoid = r
                 except Exception:

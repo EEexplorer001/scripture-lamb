@@ -56,28 +56,49 @@ def test_answer_stream_tools_path_single_chunk(monkeypatch, sample_verses):
     monkeypatch.setattr(app.router, "crisis_gate", lambda q: False)
     monkeypatch.setattr(app.router, "classify", lambda q: "life")
     monkeypatch.setattr(app.index, "retrieve", lambda q, E, v, k=3: [])
-    monkeypatch.setattr(app, "_chat_with_tools", lambda msgs, commands=None: "整段答")
+    monkeypatch.setattr(app, "_chat_with_tools", lambda msgs: "整段答")
     mode, hits, gen = app.answer_stream("hi", None, sample_verses)
-    assert list(gen) == ["整段答"]                              # 工具路径 → 一次性整段
+    assert list(gen) == ["整段答"]                              # 搜索路径 → 一次性整段
 
 
-def test_voice_command_collected_and_decoupled(monkeypatch):
-    # 语音指令开:模型调 play_sound → 收进 commands 出参(与回复文本解耦),照常给出文本
+def test_explicit_sound_command_collected_deterministically(monkeypatch, sample_verses):
+    # 语音指令开:显式"发个开心的声音" → 确定性收进 commands(不赌模型),纯命令回极简致意、不跑模型
     from scripturelamb.brain import commands as cm
-    monkeypatch.setattr(world, "tools_enabled", lambda: False)      # 世界模式关
-    monkeypatch.setattr(cm, "enabled", lambda: True)               # 语音指令开
-    n = {"c": 0}
-
-    def fake_chat_full(msgs, tools=None):
-        n["c"] += 1
-        if n["c"] == 1:
-            return {"content": "", "tool_calls": [
-                {"function": {"name": "play_sound", "arguments": {"name": "joyful"}}}]}
-        return {"content": "好呀~", "tool_calls": None}
-    monkeypatch.setattr(app, "chat_full", fake_chat_full)
+    monkeypatch.setattr(world, "tools_enabled", lambda: False)
+    monkeypatch.setattr(cm, "enabled", lambda: True)              # 语音指令开
+    monkeypatch.setattr(app.router, "crisis_gate", lambda q: False)
+    monkeypatch.setattr(app, "chat", _boom)                       # 纯命令绝不跑模型
+    monkeypatch.setattr(app, "chat_full", _boom)
     cmds = []
-    out = app._chat_with_tools([{"role": "user", "content": "发个开心的声音"}], commands=cmds)
-    assert out == "好呀~" and cmds == [{"kind": "sound", "name": "joyful"}]
+    text, mode, hits = app.answer("发个开心的声音", None, sample_verses, commands=cmds)
+    assert cmds == [{"kind": "sound", "name": "joyful"}]          # 恰好一个,不喷一堆/不漏
+    assert text == app.command_intent.ACK                        # 极简致意
+
+
+def test_explicit_gesture_command_stream_ack(monkeypatch, sample_verses):
+    from scripturelamb.brain import commands as cm
+    monkeypatch.setattr(world, "tools_enabled", lambda: False)
+    monkeypatch.setattr(cm, "enabled", lambda: True)
+    monkeypatch.setattr(app.router, "crisis_gate", lambda q: False)
+    monkeypatch.setattr(app, "chat_stream", _boom)               # 纯命令不进模型流
+    cmds = []
+    mode, hits, gen = app.answer_stream("点个头", None, sample_verses, commands=cmds)
+    assert cmds == [{"kind": "gesture", "gesture": "nod"}]
+    assert list(gen) == [app.command_intent.ACK]
+
+
+def test_command_disabled_does_not_hijack(monkeypatch, sample_verses):
+    # 语音指令关:即便说"做个动作"也不拦截,照常走正常问答(不误收命令)
+    from scripturelamb.brain import commands as cm
+    monkeypatch.setattr(world, "tools_enabled", lambda: False)
+    monkeypatch.setattr(cm, "enabled", lambda: False)
+    monkeypatch.setattr(app.router, "crisis_gate", lambda q: False)
+    monkeypatch.setattr(app.router, "classify", lambda q: "life")
+    monkeypatch.setattr(app.index, "retrieve", lambda q, E, v, k=3: [])
+    monkeypatch.setattr(app, "chat", lambda msgs: "正常答")
+    cmds = []
+    text, mode, hits = app.answer("做个动作", None, sample_verses, commands=cmds)
+    assert cmds == [] and text == "正常答"
 
 
 def test_bounded_rounds_no_infinite_loop(monkeypatch):
