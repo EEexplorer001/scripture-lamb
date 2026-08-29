@@ -42,7 +42,7 @@ async def main():
     verses = load_bible()
     reflex = LocalReflexBrain(verses)
     hd = HalfDuplex()
-    st = {"ws": None, "running": True, "mic_on": True, "audio_on": True}
+    st = {"ws": None, "running": True, "mic_on": True, "audio_on": True, "brain_busy": False}
     browsers = set()
 
     async def to_browser(obj):
@@ -81,26 +81,33 @@ async def main():
         synthesize=(_local_say if tts._say_available() else None), play=play_muted, emit=emit)
 
     async def on_text(text):
+        st["brain_busy"] = True                        # 一发输入即闸麦,别在思考/说话时再听
         ws = st["ws"]
         if ws and failover.online:
             await ws.send(json.dumps({"type": "user_text", "text": text}))
         else:
             await adapter.on_text(text)
+            st["brain_busy"] = False                   # 降级本地是同步的,答完即解
 
     async def on_audio(wav):
+        st["brain_busy"] = True
+        await to_browser({"type": "body", "event": "listening", "on": False})   # 成句即退出倾听
         ws = st["ws"]
         if ws and failover.online:
             await ws.send(json.dumps({"type": "audio", "format": "wav", "rate": audio.RATE,
                                       "data": base64.b64encode(wav).decode("ascii")}))
         else:
             await adapter.on_audio(wav)
-        await to_browser({"type": "body", "event": "listening", "on": False})
+            st["brain_busy"] = False
 
     async def on_listening():
         await to_browser({"type": "body", "event": "listening", "on": True})
         ws = st["ws"]
         if ws and failover.online:
             await ws.send(json.dumps({"type": "listening"}))
+
+    async def clear_listening():                       # 起始发过 listening 却没成句 → 清,别卡住
+        await to_browser({"type": "body", "event": "listening", "on": False})
 
     async def connector():
         while st["running"]:
@@ -112,6 +119,12 @@ async def main():
                     async for raw in ws:
                         o = json.loads(raw)
                         typ = o.get("type")
+                        if typ == "state":             # 大脑思考/说话期闸麦(#7),idle 解闸
+                            ph = o.get("phase")
+                            if ph == "thinking":
+                                st["brain_busy"] = True
+                            elif ph == "idle":
+                                st["brain_busy"] = False
                         # 转浏览器显示:say/say_done 去掉 audio(浏览器不放音,Python 放;避免大帧超 WS 上限)
                         disp = {k: v for k, v in o.items() if k != "audio"} if typ in ("say", "say_done") else o
                         await to_browser(disp)
@@ -127,23 +140,26 @@ async def main():
                     ConnectionError, asyncio.CancelledError):
                 pass
             st["ws"] = None
+            st["brain_busy"] = False                   # 断线解闸,降级模式麦克风能用
             failover.mark_down()
             if not st["running"]:
                 break
             await asyncio.sleep(RETRY_S)
 
     async def record(on_start=None):
-        if not st["mic_on"]:                   # 麦克风关:不采集
-            await asyncio.sleep(0.2)
+        # mic 关 / 大脑思考说话中 / 半双工静音 → 都不采集(状态半双工:思考期不听,消除排队乱序)
+        if not st["mic_on"] or st["brain_busy"]:
+            await asyncio.sleep(0.15)
             return None
         return await audio.record_utterance(
-            on_start=on_start, abort=lambda: hd.muted or not st["mic_on"])
+            on_start=on_start,
+            abort=lambda: hd.muted or not st["mic_on"] or st["brain_busy"])
 
     async def listener():
         if not audio.available():
             return
         await listen_loop(record=record, send_listening=on_listening, send_audio=on_audio,
-                          halfduplex=hd, on_start=lambda: None)
+                          halfduplex=hd, on_start=lambda: None, on_discard=clear_listening)
 
     async def idle_noise():
         if not IDLE_SOUND:
@@ -167,6 +183,8 @@ async def main():
                     await on_text(msg["text"])
                 elif t == "control" and msg.get("key") in ("mic", "audio"):
                     st[msg["key"] + "_on"] = bool(msg.get("on"))   # 身体控制,不涉大脑
+                    if msg["key"] == "mic" and not msg.get("on"):  # 关麦即清 listening,别卡死
+                        await to_browser({"type": "body", "event": "listening", "on": False})
                 elif t == "config" and st["ws"]:                   # 活跃度/主动说话/世界/语音指令 → 转大脑
                     await st["ws"].send(json.dumps(msg))
         except websockets.ConnectionClosed:

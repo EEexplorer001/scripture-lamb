@@ -20,7 +20,7 @@ class HalfDuplex:
 
 
 async def listen_loop(*, record, send_listening, send_audio, halfduplex,
-                      on_start=None, running=None, idle_sleep=0.05):
+                      on_start=None, on_discard=None, running=None, idle_sleep=0.05):
     """免提续听主循环。参数全可注入,便于测试:
     - record(on_start) -> (async) WAV 字节或 None:录一段话(内部 VAD 断句)。
     - send_listening() -> (async):检测到人声起始时发(上行 listening 信号)。
@@ -48,5 +48,7 @@ async def listen_loop(*, record, send_listening, send_audio, halfduplex,
 
         wav = await record(on_start=_onset)
         if halfduplex.muted or not wav:         # 录制期间进入播放,或没真说话 → 丢弃
+            if fired["done"] and on_discard:    # 起始发过 listening 却没成句 → 清 listening,别卡住
+                await on_discard()
             continue
         await send_audio(wav)

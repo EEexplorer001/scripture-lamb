@@ -112,6 +112,7 @@ function handle(msg) {
       break;
     case "heard":
       bubble(msg.text, "you", { voice: true });
+      setState("thinking"); showThinking();          // 语音识别后立刻进思考态(#9)
       break;
     case "sound":                                    // 语音指令触发的小声音:脸闪对应情绪(声由身体放)
       setEmotion(msg.name);
@@ -216,4 +217,5 @@ form.addEventListener("submit", e => {
   bubble(t, "you");
   ws.send(JSON.stringify({ type: "user_text", text: t }));
   textInput.value = "";
+  setState("thinking"); showThinking();              // 发送即进思考态(#9,不等大脑回状态)
 });

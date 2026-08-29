@@ -8,6 +8,18 @@ STT_MODEL = os.environ.get("WHISPER_MODEL", os.path.join(BASE, "data", "models",
 STT_LANG  = os.environ.get("WHISPER_LANG", "zh")
 
 
+# whisper 对静音/杂音会幻觉出 YouTube 字幕类套话 → 判为幻觉丢弃(修"凭空冒 字幕制作:贝尔")
+_HALLUCINATION = ("字幕", "谢谢观看", "谢谢大家", "请不吝", "点赞", "订阅", "打赏", "关注",
+                  "明镜", "点点栏目", "下期再见", "感谢观看", "本视频", "转发", "投币")
+
+
+def _is_hallucination(text):
+    t = (text or "").strip()
+    if not t:
+        return True
+    return any(m in t for m in _HALLUCINATION)
+
+
 def _which():
     return shutil.which(STT_BIN)
 
@@ -29,7 +41,8 @@ def transcribe(wav_bytes, rate=16000):
         txt_path = path + ".txt"
         if os.path.exists(txt_path):
             with open(txt_path, encoding="utf-8") as t:
-                return t.read().strip()
+                result = t.read().strip()
+            return "" if _is_hallucination(result) else result   # 幻觉套话丢弃
         return ""
     finally:
         for p in (path, path + ".txt"):
