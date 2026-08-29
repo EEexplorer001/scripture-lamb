@@ -67,13 +67,14 @@ def test_iter_inbound_streams_sequence(monkeypatch, sample_verses):
     assert "action" in types
 
 
-def test_empty_transcription_no_answer(monkeypatch, sample_verses):
-    # 幻觉/静音被过滤成空 → 不回显、不作答(#8)
+def test_empty_transcription_yields_idle_only(monkeypatch, sample_verses):
+    # 空识别(幻觉/静音过滤后)→ 不回显、不作答,但**必须发 state(idle)** 解闸,
+    # 否则身体 brain_busy 卡死、之后彻底不听(=那个语音回归)。★钉死回归★
     _no_tts(monkeypatch)
     monkeypatch.setattr(_stt_mod, "transcribe", lambda pcm, rate=16000: "")
     outs = list(orchestrator.iter_inbound(
         {"type": "audio", "data": "AAAA", "rate": 16000}, None, sample_verses, _ctx()))
-    assert outs == []
+    assert outs == [{"type": "state", "phase": "idle"}]
 
 
 def test_touch_is_ignored(monkeypatch, sample_verses):

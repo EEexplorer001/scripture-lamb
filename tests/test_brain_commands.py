@@ -3,7 +3,8 @@ from scripturelamb.brain import commands, vocabulary
 
 def test_run_command_play_sound():
     assert commands.run_command("play_sound", {"name": "joyful"}) == {"kind": "sound", "name": "joyful"}
-    assert commands.run_command("play_sound", {"name": "不存在"})["name"] == "calm"   # 非法名兜底
+    assert commands.run_command("play_sound", {"name": "random"})["name"] in commands._CHEERFUL   # 随机活泼
+    assert commands.run_command("play_sound", {"name": "不存在"})["name"] in commands._CHEERFUL     # 非法名也给个活泼音
 
 
 def test_run_command_do_gesture():

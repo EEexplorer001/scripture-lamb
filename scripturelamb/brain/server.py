@@ -33,6 +33,9 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
             # 流式:阻塞生成器在线程跑,call_soon_threadsafe 推 asyncio.Queue,主循环读并逐条下发。
             q = asyncio.Queue()
             loop = asyncio.get_running_loop()
+            # 搜索时把"正在搜索xx"事件线程安全地插进流(#9,像 ChatGPT 显示搜索过程)
+            world.set_search_notifier(
+                lambda query: loop.call_soon_threadsafe(q.put_nowait, protocol.search(query)))
 
             def worker():
                 try:
@@ -43,11 +46,14 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
                     loop.call_soon_threadsafe(q.put_nowait, protocol.state("idle"))
                 loop.call_soon_threadsafe(q.put_nowait, None)   # 结束哨兵
             threading.Thread(target=worker, daemon=True).start()
-            while True:
-                m = await q.get()
-                if m is None:
-                    break
-                await send_msgs([m])
+            try:
+                while True:
+                    m = await q.get()
+                    if m is None:
+                        break
+                    await send_msgs([m])
+            finally:
+                world.set_search_notifier(None)
 
         # ---- 主动(自发)后台循环 ----
         async def gen(behavior):
@@ -69,13 +75,14 @@ def _make_handler(E, verses, memory, idle_threshold, idle_cooldown, activity, al
         async def idle_loop():
             avoid = None
             while True:
-                act = min(1.0, max(0.0, cfg["activity"]))                # 每轮读实时活跃度
-                eff_threshold = idle_threshold * (1.0 - 0.7 * act)       # 活跃度→缩短阈值
+                act = cfg["activity"]                                     # 每轮读实时活跃度
+                eff_threshold = proactive.scale_interval(idle_threshold, act)   # 满档≈2s
+                eff_cooldown = proactive.scale_interval(idle_cooldown, act, floor=1.0)  # 满档≈1s,才连得起来
                 await asyncio.sleep(random.uniform(eff_threshold * 0.4, eff_threshold))  # 随机间隔
                 try:
                     r = await proactive.tick(
                         state, gen=gen, send=send_proactive, clock=time.monotonic,
-                        rng=random, threshold=eff_threshold, cooldown=idle_cooldown,
+                        rng=random, threshold=eff_threshold, cooldown=eff_cooldown,
                         activity=cfg["activity"], allow_speech=cfg["allow_speech"], avoid=avoid)
                     if r and r != "quiet":
                         avoid = r

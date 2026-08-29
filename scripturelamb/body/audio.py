@@ -78,8 +78,9 @@ async def record_utterance(on_start=None, max_s=15.0, rate=RATE, abort=None):
     return data if len(data) > MIN_UTTER_BYTES else None   # 太短(杂音/误触)→ 丢弃
 
 
-async def play(wav_bytes):
+async def play(wav_bytes, abort=None):
     # 播一段音频,阻塞到放完(供半双工:调用方在前后 mute/unmute)。afplay 按内容嗅探,mp3/wav 皆可。
+    # abort():播放中返回真 → 立即掐断(用于"音频输出关"能打断正在说的话)。
     if not wav_bytes:
         return
     path = tempfile.mktemp(suffix=".wav")
@@ -87,7 +88,17 @@ async def play(wav_bytes):
     try:
         proc = await asyncio.create_subprocess_exec(
             *play_cmd(path), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        await proc.wait()
+        if abort is None:
+            await proc.wait()
+        else:
+            while proc.returncode is None:
+                if abort():
+                    proc.kill()
+                    break
+                try:
+                    await asyncio.wait_for(proc.wait(), 0.1)
+                except asyncio.TimeoutError:
+                    pass
     finally:
         if os.path.exists(path):
             os.remove(path)

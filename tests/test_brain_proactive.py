@@ -31,6 +31,14 @@ def test_fires_when_idle_cooled_notbusy():
 
 # ---- tiers ----
 
+def test_scale_interval_activity():
+    # 活跃度→间隔:0=原值(慢),1≈floor(几秒,近乎不停);中间递减
+    assert proactive.scale_interval(180, 0.0) == 180
+    assert proactive.scale_interval(180, 1.0) == 2.0
+    assert proactive.scale_interval(180, 1.0, floor=1.0) == 1.0
+    assert 1 < proactive.scale_interval(180, 0.5) < 180
+
+
 def test_tiers():
     assert proactive.tier("quiet") == "quiet"
     assert proactive.tier("look_around") == "gesture"

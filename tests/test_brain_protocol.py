@@ -11,6 +11,10 @@ def test_sound_message():
     assert protocol.sound("idle", origin="proactive")["origin"] == "proactive"
 
 
+def test_search_message():
+    assert protocol.search("标普500") == {"type": "search", "query": "标普500"}
+
+
 def test_say_delta_and_done():
     assert protocol.say_delta("hi") == {"type": "say_delta", "text": "hi", "origin": "reply"}
     d = protocol.say_done("全文", audio="A", refs=["约翰福音 3:16"])

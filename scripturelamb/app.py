@@ -16,9 +16,10 @@ _TOOL_HINT_USER = ("\n\n(若这需要实时/外部数据、或你不确定,请**
                    "别凭记忆编数字。**只根据工具返回的真实结果作答**;"
                    "禁止输出'再次调用/稍等我回来/[查询结果]'这类话;真查不到就直接说没查到,别编。)")
 
-# 动作/声音指令场景:做完极简回应(修 #1 做动作还啰嗦一大段)
-_CMD_HINT = ("\n\n【动作/声音指令】若用户只是让你做个动作或发个声音,调用对应工具后"
-             "**只需极简回应**(如'好~'或一句话),绝不长篇大论。")
+# 动作/声音指令场景:必调工具 + 做完极简回应(修 #1 啰嗦、#4 "发个声音"不调工具)
+_CMD_HINT = ("\n\n【动作/声音指令】用户说'做个动作'就调 do_gesture;说'发个声音/叫一声/哼一个'"
+             "就**必须调 play_sound**(没指定情绪就 name='random')。调用后只需极简回应"
+             "(如'好~'),绝不长篇大论。")
 
 
 def _with_tool_hint(messages):
@@ -102,11 +103,12 @@ def answer(query, E, verses, history=None, memories=None, time_ctx=None, command
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
-        hits = index.merge_hits(ref_hits, sem_hits)
+        grounding = index.merge_hits(ref_hits, sem_hits)          # 喂模型接地(含语义检索)
+        display = index.merge_hits(ref_hits, [])                  # 展示"参考经文"只用直查命中(#7 不塞一堆无关)
         text = _chat_with_tools(_msgs(prompts.FAITH_SYSTEM, history,
-                                      prompts.build_faith_prompt(query, hits), memories, time_ctx),
+                                      prompts.build_faith_prompt(query, grounding), memories, time_ctx),
                                 commands=commands)
-        return text, "faith", hits
+        return text, "faith", display
     # life:轻量检索,经文仅作可选安慰,不列入展示
     sem_hits = index.retrieve(query, E, verses, k=3)
     text = _chat_with_tools(_msgs(prompts.LIFE_SYSTEM, history,
@@ -124,8 +126,9 @@ def answer_stream(query, E, verses, history=None, memories=None, time_ctx=None, 
     if mode == "faith":
         ref_hits = index.lookup_refs(query, verses)
         sem_hits = index.retrieve(query, E, verses)
-        hits = index.merge_hits(ref_hits, sem_hits)
-        msgs = _msgs(prompts.FAITH_SYSTEM, history, prompts.build_faith_prompt(query, hits),
+        grounding = index.merge_hits(ref_hits, sem_hits)          # 喂模型接地
+        hits = index.merge_hits(ref_hits, [])                     # 展示只用直查命中(#7)
+        msgs = _msgs(prompts.FAITH_SYSTEM, history, prompts.build_faith_prompt(query, grounding),
                      memories, time_ctx)
     elif mode == "professional":
         hits = []

@@ -100,6 +100,35 @@ def test_web_search_swallows_errors(monkeypatch):
     assert "没有查到" in world.web_search("x", backend="bing")   # 抓取失败也不崩
 
 
+def test_service_backend_parses_json(monkeypatch):
+    monkeypatch.setenv("SEARCH_SERVICE_URL", "https://x.workers.dev")
+
+    class FakeResp:
+        def read(self):
+            return b'{"results":[{"title":"\xe6\xa0\x87\xe6\x99\xae500","snippet":"5600"}]}'
+    monkeypatch.setattr(world.urllib.request, "urlopen", lambda req, timeout=0: FakeResp())
+    out = world.web_search("标普500", backend="service")
+    assert "标普500:5600" in out
+
+
+def test_run_backend_falls_back_to_bing_without_config(monkeypatch):
+    monkeypatch.delenv("SEARCH_SERVICE_URL", raising=False)
+    monkeypatch.setattr(world, "SEARCH_SERVICE_URL", "")
+    monkeypatch.setattr(world, "_bing", lambda q, k=4: [("兜底", "bing")])
+    assert world._run_backend("q", 4, "service") == [("兜底", "bing")]   # 没配服务 → 退 bing
+
+
+def test_search_notifier_fires(monkeypatch):
+    seen = []
+    monkeypatch.setattr(world, "_run_backend", lambda q, k, b: [("t", "s")])
+    world.set_search_notifier(lambda q: seen.append(q))
+    try:
+        world.web_search("标普500", backend="bing")
+        assert seen == ["标普500"]                       # 搜索时通知前端(#9)
+    finally:
+        world.set_search_notifier(None)
+
+
 def test_run_tool_dispatches_web_search(monkeypatch):
     monkeypatch.setattr(world, "web_search", lambda q, **kw: f"搜索:{q}")
     assert world.run_tool("web_search", {"query": "天气"}) == "搜索:天气"
