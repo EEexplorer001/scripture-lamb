@@ -3,6 +3,23 @@
 本地新教圣经问答脑。全本地运行(Ollama + 和合本 RAG),**不依赖任何云 API**。
 是「桌面小羊读经同伴机器人」的第一步(M0:大脑)。
 
+## 🍎 给朋友:Mac 一键安装
+
+不想碰命令行也能用。装好 Ollama、模型、依赖、索引全自动:
+
+```bash
+git clone https://github.com/EEexplorer001/scripture-lamb.git
+cd scripture-lamb
+./setup.command          # 或在访达里双击 setup.command
+```
+
+> 从网上下载来的 `.command` 首次被 Gatekeeper 拦时:右键 →「打开」一次即可。
+
+装完**双击 `启动读经小羊.command`**,浏览器会自动打开小羊的脸(http://127.0.0.1:8800)。
+基础版打字聊天、它出声即可用;想**对它说话**(语音输入)在安装时选 `y` 装 sox+whisper(选装,不装不影响)。
+排障自检(只报状态、不改动):`./setup.command --check`。
+
+
 ## 依赖
 - [Ollama](https://ollama.com)(跑 LLM + embedding)
 - Python 3 + numpy
