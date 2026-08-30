@@ -59,9 +59,16 @@ else
     brew install ollama || die "brew 装 Ollama 失败。请手动从 https://ollama.com/download 安装后重跑。"
     ok "Ollama 已装"
   else
-    open "https://ollama.com/download" 2>/dev/null || true
-    warn "未检测到 Homebrew。已打开 Ollama 下载页,请下载并拖入"应用程序"。"
-    read -r -p "  装好 Ollama 后按回车继续…" _
+    say "自动下载 Ollama 安装包…"
+    DMG="$(mktemp -d)/Ollama.dmg"
+    if curl -fL --progress-bar -o "$DMG" "https://ollama.com/download/Ollama.dmg" && [ -s "$DMG" ]; then
+      open "$DMG"   # 挂载 dmg,弹出"把 Ollama 拖进应用程序"的窗口
+      warn "已下好并打开安装器:把 Ollama 拖入"应用程序",再**启动它一次**(它会装好 ollama 命令)。"
+    else
+      open "https://ollama.com/download" 2>/dev/null || true
+      warn "自动下载失败,已改为打开下载页,请手动下载安装。"
+    fi
+    read -r -p "  装好并启动过 Ollama 后按回车继续…" _
     command -v ollama >/dev/null || die "仍未检测到 ollama 命令。装好后重跑本脚本。"
     ok "Ollama 已装"
   fi
