@@ -21,7 +21,8 @@
   可选一个极简暖光"腮点/小嘴"。→ 比"方屏嵌方脑袋"高级得多,也更容易做好看。
 - **材质对比(高级感来源)**:哑光柔壳(奶白/暖白/羊毛感)+ **亮面深色面罩** + 极少量暖铜/金点缀。
 - **姿态会说话**:略前倾=专注、缩起=安睡、微抬=好奇——即我们的"动作"通道,造型上要能体现。
-- **休息巢/充电窝**:它"窝"进去的圆底座,增加拟生命感与归属感。
+- **摆放**:插电静置(见 A4),桌上直接坐(要有平/配重的底,能稳坐)。**可选**一个极简底座**只为藏线 + 定坐姿**,
+  **不是充电座**——我们不需要充电(无电池)。
 - **尺度**:小、桌面、想放桌角/手边的亲密尺度。
 
 ### A2 配色(暖,避开 HERMIT 的冷冰蓝)
@@ -35,6 +36,9 @@
 3. **抽象小生物**:可收的短肢/小尾,像 HERMIT 那样能"缩成蛋"(可变形,后期成本高,先看概念)。
 
 ### A4 工程可落地(让"美"是能造的,别脱离硬件)
+- **供电=插电静置(USB-C 墙插),无电池、无充电座、不自主移动**——这是我们和 HERMIT / Reachy 无线版
+  (带电池/会动/要充电坞)的**有意分野**(省成本、简单)。所以形态**无需**为轮子/腿/电池/坞让路,
+  就是个"坐在那儿会表情的团子";只需一根电源线(可选底座藏线)。
 - 面罩后面要能放"脸"(OLED/LCD 或发光眼阵列)+ 可选相机。
 - 机身要容得下 Pi(85.6×56.5mm)、喇叭、麦 → 团子不能太小(仿真已知下限)。
 - **概念阶段形先行,工程后配**:形定了回仿真做等比 fit + 机械排布调和。
@@ -77,9 +81,10 @@ gentle guardian feeling, glossy dark visor face + warm glowing eyes, 3/4 hero vi
 [基底], small soft creature robot with tuckable short limbs, can curl into a smooth egg/pebble,
 two poses: deployed exploring pose and curled sleeping pebble, glossy dark visor + warm eyes --ar 3:4
 ```
-**④ 充电巢/休息**
+**④ 休息/睡眠姿(插电静置,无充电坞)**
 ```
-[基底], the rounded companion robot nested asleep in a round warm-toned charging dock, eyes dimmed,
+[基底], the rounded companion robot sitting directly on a desk, eyes dimmed to sleep, a single thin power
+cable running out the back, optional minimal low base just hiding the cable (not a charging dock),
 cozy evening light --ar 3:4
 ```
 **⑤ 角色表(锁定造型后,出多视角给建模用)**
