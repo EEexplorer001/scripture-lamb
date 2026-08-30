@@ -1,0 +1,5 @@
+# 读经小羊 · 大脑/身体的 Python 运行时依赖(基础版:打字聊天 + 它出声)。
+# 语音输入(sox/whisper)是系统级原生依赖,不在这里,由 setup.command 选装。
+numpy
+websockets
+edge-tts
